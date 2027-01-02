@@ -49,5 +49,11 @@ public enum ErrorCategory
     /// Model not found or invalid model identifier - don't retry, user needs to fix model name.
     /// This includes: model doesn't exist, deployment not found (Azure), model not pulled (Ollama).
     /// </summary>
-    ModelNotFound
+    ModelNotFound,
+
+    /// <summary>
+    /// The agent's environment refused or failed, such as a sandbox that ended - don't retry, neither the model nor its provider failed.
+    /// The error code is one of <see cref="HPD.Environment.Contracts.EnvironmentErrorCodes"/>, or a custom environment's own.
+    /// </summary>
+    Environment
 }

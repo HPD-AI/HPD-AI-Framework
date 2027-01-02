@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:bf9587c8efc308c731991a2d7f34420b2df515805b29bbaf5ba9f61876551ab9",
-  "eventDigest": "fceb8842866e4b3b0361c699b9d230b01f7723e96cb1d9ac3db902e5e5f96184",
+  "sourceOpenApiSha256": "sha256:798249a349da5af7df8d4e9b7842b830b9f405f8ef23c75b6ef4c95893a84fc6",
+  "eventDigest": "6e5977940e906f6831e4efb3ffdfa3686f3e40e9aaa6cb8ab5675bbd44ccceb1",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -22929,6 +22929,15 @@
             }
           },
           {
+            "name": "errorCode",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -23106,7 +23115,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "774a0f07afddf703ac88ca79aa5a9d4cee0f400429ab33eaf3a4f19b93b2a67e",
+          "x-hpd-event-contract-digest": "59dba3ddf22b3eded64c7e49a88c721f0809bc0608545c4fb91ae9c299a7f980",
           "x-hpd-event-discriminator": "MESSAGE_TURN_ERROR",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",

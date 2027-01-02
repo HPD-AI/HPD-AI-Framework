@@ -203,7 +203,6 @@ internal sealed record ToolHarnessMiddlewareEntry(
     bool ServicesOwned,
     string? AgentResourceTypeFqn = null,
     string? AgentResourceImplementationTypeFqn = null,
-    bool RequiresCanonicalWorkspaceIdentity = false,
     string? HarnessConfigurationExpression = null,
     string? SettingsDefinitionFqn = null,
     string? SettingsIdentity = null);

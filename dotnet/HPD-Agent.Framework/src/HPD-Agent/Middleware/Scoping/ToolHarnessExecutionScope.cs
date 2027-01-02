@@ -27,8 +27,6 @@ internal sealed class ToolHarnessExecutionScope
     private ToolHarnessExecutionScope(IServiceProvider? baseServices, Action<Exception>? cleanupObserver)
     {
         _cleanupObserver = cleanupObserver;
-        CanonicalWorkspaceIdentity = Path.TrimEndingDirectorySeparator(
-            Path.GetFullPath(global::System.Environment.CurrentDirectory));
         var factory = baseServices?.GetService<IServiceScopeFactory>();
         _serviceScope = factory is null ? null : factory.CreateAsyncScope();
         // The scope resolves from the host container; the agent's own services (secrets, policy,
@@ -42,7 +40,6 @@ internal sealed class ToolHarnessExecutionScope
     internal static ToolHarnessExecutionScope Create(IServiceProvider? baseServices, Action<Exception>? cleanupObserver = null) =>
         new(baseServices, cleanupObserver);
     internal IServiceProvider? Services { get; }
-    internal string CanonicalWorkspaceIdentity { get; }
     internal ToolHarnessPipelineRegistry Registry => _registry;
     internal Task Completion => _completion.Task;
 
