@@ -405,8 +405,8 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             conversation.Numbered(from, page.GetProperty("next").GetInt32(), new(Tab.Id, place with { Session = session }));
             return (page, values);
         }
-        // It may have given out numbers that nobody heard of.
-        catch (Exception e) when (e is not PageReplacedException) { conversation.NextRef = from + 10_000; throw; }
+        // It may run, or have run, and have given out numbers that nobody heard of. When the browser says no, it has not.
+        catch (Exception e) when (e is OperationCanceledException or BrowserException { Refusal: Refusal.DeliveryUncertain or Refusal.ScriptFailed or Refusal.DialogOpen }) { conversation.NextRef = from + 10_000; throw; }
         finally { conversation.Numbering.Release(); }
     }
 

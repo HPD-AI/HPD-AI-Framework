@@ -94,7 +94,7 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 35 ] || { echo "::error::not the 35 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 36 ] || { echo "::error::not the 36 tests that run here"; exit 1; }
           exit "$exit_code"
 
   windows:
@@ -134,7 +134,7 @@ jobs:
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           # With containers Firefox starts, headless and with a window, in place of saying why it does not.
-          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 26 || echo 20)
+          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 27 || echo 21)
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = "$expected" ] || { echo "::error::not the $expected tests that run here"; exit 1; }
           exit "$exit_code"
 
@@ -166,7 +166,7 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 30 ] || { echo "::error::not the 30 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 31 ] || { echo "::error::not the 31 tests that run here"; exit 1; }
           exit "$exit_code"
       # A browser has sockets in folders of its own. Nobody else's may get there.
       - name: The sandbox around it

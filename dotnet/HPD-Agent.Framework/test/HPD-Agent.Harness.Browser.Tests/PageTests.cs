@@ -238,6 +238,31 @@ public sealed class PageTests(ITestOutputHelper output)
     }
 
     /// <summary>Firefox does not always answer a script whose document is replaced while it runs.</summary>
+    /// <summary>Numbers are left out when a page may have given them, and not when the browser says that nothing ran: a page that loads is asked often.</summary>
+    [Fact]
+    public async Task A_reading_the_browser_refuses_uses_up_no_numbers()
+    {
+        await using var browser = new FakeBrowser((self, sent) =>
+        {
+            switch (sent.GetProperty("method").GetString())
+            {
+                case "browser.createUserContext": return "{\"userContext\":\"u\"}";
+                case "browsingContext.create":
+                    self.Say("{\"method\":\"browsingContext.contextCreated\",\"params\":{\"context\":\"t\",\"userContext\":\"u\",\"url\":\"about:blank\",\"parent\":null}}");
+                    return "{\"context\":\"t\"}";
+                case "script.callFunction":
+                    self.Say($$"""{"type":"error","id":{{sent.GetProperty("id")}},"error":"no such frame","message":"gone"}""");
+                    return null;
+                default: return "{}";
+            }
+        }, BrowserProtocol.Bidi);
+        var hub = await BrowserHub.ForAsync(browser);
+        var conversation = await hub.OpenConversationAsync();
+        var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync());
+        await FluentActions.Awaiting(() => reader.ReadAsync()).Should().ThrowAsync<BrowserException>();
+        conversation.NextRef.Should().Be(1);
+    }
+
     [Fact]
     public async Task A_script_that_gets_no_answer_as_its_page_was_replaced_is_sent_again()
     {
