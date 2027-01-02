@@ -78,7 +78,7 @@
     if (prop(e, 'isContentEditable')) return e.innerText.replace(/\u00a0/g, ' ').replace(/\n$/, '');
     return valueOf(e, roleOf(e)) ?? '';
   }
-  const about = e => ({ ...brief(e), kind: kindOf(e), states: statesOf(e).filter(s => s !== 'secure'), secret: holds(e) === null || undefined, value: holds(e) ?? undefined,
+  const about = e => ({ ...brief(e), kind: kindOf(e), states: statesOf(e).filter(s => s !== 'secure'), secret: holds(e) === null || undefined, value: is(e, 'input[type=file]') ? [...e.files].map(f => f.name).join(', ') : holds(e) ?? undefined,
     line: tag(e) === 'input' || undefined, refused: is(e, ':invalid') && is(e, 'input, select, textarea') ? words(e.validationMessage) || undefined : undefined,
     radio: is(e, 'input[type=radio]') || attr(e, 'role') === 'radio' || undefined, multiple: tag(e) === 'select' && e.multiple || attr(e, 'aria-multiselectable') === 'true' || undefined });
 
@@ -218,7 +218,16 @@
       if (goesOn(typing.e, t)) { typing.e = t; return; }
       typing.strayed ||= t; stop(ev);
     }, true);
-  function types({ from, on }) { kit.begin(from); typing = { e: byRef(on), strayed: null, at: performance.now() }; return { next: kit.next() }; }
+  function types({ from, on }) { kit.begin(from); typing = { e: byRef(on), strayed: null, at: performance.now() }; return { at: location.href, next: kit.next() }; }
+  /** What the site has stored here. A page without a site of its own has nothing, and may not ask. */
+  function stored({ from }) {
+    kit.begin(from); const out = { next: kit.next() };
+    try { if (/^https?:/.test(location.protocol)) { const items = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); items[k] = localStorage.getItem(k); } out.site = location.origin; out.items = items; } } catch { /* it is not allowed */ }
+    return out;
+  }
+  function store({ from, site, items }) { kit.begin(from); if (location.origin === site) for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); return { next: kit.next() }; }
+  /** Where the document is, as the browser has it: a page cannot change what its own world is told here. */
+  function here({ from }) { kit.begin(from); return { at: location.href, next: kit.next() }; }
   /** Where the keys went when the page gave the keyboard to something else: they were stopped there. */
   function typed({ from }) { kit.begin(from); const p = typing; typing = null; return { what: p?.strayed ? about(p.strayed) : undefined, last: p?.e ? refOf(p.e) : undefined, next: kit.next() }; }
 
@@ -391,5 +400,5 @@
   }
   const done = () => { acting = false; return { next: kit.next() }; };
 
-  return { told, same, arm, disarm, types, typed, lists, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
+  return { told, same, arm, disarm, types, typed, here, stored, store, lists, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
 }

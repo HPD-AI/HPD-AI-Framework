@@ -56,10 +56,12 @@ internal static class BrowserCapturer
             var tab = on?.Capture is { } earlier && tabName is null ? conversation.Pictures.Of(earlier).Tab : conversation.TabNamed(tabName);
             actor = new PageActor(conversation.Hub, conversation, tab);
             await actor.WhereAsync(cancellationToken).ConfigureAwait(false);
-            return await TakeAsync(conversation, actor, on, whole, labels, keep, cancellationToken).ConfigureAwait(false);
+            return Clean(await TakeAsync(conversation, actor, on, whole, labels, keep, cancellationToken).ConfigureAwait(false));
         }
-        catch (BrowserException e) { return new(new() { Ok = false, Error = e.Error, Page = actor?.Tab.Seen }); }
+        catch (BrowserException e) { return Clean(new(new() { Ok = false, Error = e.Error, Page = actor?.Tab.Seen })); }
         finally { conversation.Acting.Release(); }
+
+        Capturing Clean(Capturing taken) => taken with { Result = conversation.Blanks.Of(taken.Result, BrowserJson.Default.BrowserCaptureResult) };
     }
 
     public static async Task<Capturing> TakeAsync(BrowserConversation conversation, PageActor actor, On? on, bool whole, bool labels, int keep, CancellationToken cancellationToken)

@@ -106,6 +106,7 @@
   }
 
   const USES = {
+    file: t => is(t.e, 'input[type=file]'),
     press: t => t.control,
     write: t => is(t.e, 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=image]), textarea, select') || t.e.isContentEditable || /^(textbox|combobox|listbox|spinbutton|slider)$/.test(t.role) || !!t.e.getAttribute?.('aria-haspopup')?.match(/^(listbox|true)$/),
     tick: t => /^(checkbox|radio|switch)$/.test(t.role) || /^menuitem(checkbox|radio)$/.test(t.e.getAttribute('role') || ''),
@@ -114,6 +115,8 @@
   /** What is meant. use: what for (press, write or tick), which decides between things of one name. all: also what only has a part of the name, after what has all of it. */
   function resolve(ix, on, all, use) {
     let list = fits(ix, on);
+    // Without a field for files it is the button that asks for one.
+    if (use === 'file' && !list.some(c => USES.file(c.t))) use = 'press';
     // "Login" is the form, its heading and its button. Who wants to press means what can be pressed.
     const fit = use && list.filter(c => USES[use](c.t));
     if (fit?.length) {

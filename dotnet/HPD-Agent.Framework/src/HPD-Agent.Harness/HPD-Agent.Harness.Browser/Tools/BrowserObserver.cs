@@ -9,7 +9,10 @@ namespace HPD.Agent.ToolHarness.Browser;
 /// <summary>Looks at a page for <c>BrowserObserve</c>. It sends nothing that the page could notice, and switches no tab.</summary>
 internal static class BrowserObserver
 {
-    public static async Task<BrowserLookResult> RunAsync(BrowserConversation conversation, BrowserLook look, CancellationToken cancellationToken)
+    public static async Task<BrowserLookResult> RunAsync(BrowserConversation conversation, BrowserLook look, CancellationToken cancellationToken) =>
+        conversation.Blanks.Of(await LookAsync(conversation, look, cancellationToken).ConfigureAwait(false), BrowserJson.Default.BrowserLookResult);
+
+    private static async Task<BrowserLookResult> LookAsync(BrowserConversation conversation, BrowserLook look, CancellationToken cancellationToken)
     {
         if (StepChecks.Of(look) is { } wrong) return new() { Ok = false, Error = wrong };
         PageReader? reader = null;

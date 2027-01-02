@@ -43,12 +43,18 @@ public sealed partial class BrowserToolHarness
         if (steps.Count == 0 || StepChecks.Of(steps).Count > 0) return await new BrowserActor(null!, new()).RunAsync(steps, cancellationToken).ConfigureAwait(false);
         var settings = _config.For(context);
         var (allowed, invalid) = settings.Opened();
-        var (conversation, error) = invalid is null ? await OpenAsync(context, cancellationToken).ConfigureAwait(false) : (null, invalid);
+        var (conversation, error) = invalid is null ? await OpenAsync(context, _config.For(context), cancellationToken).ConfigureAwait(false) : (null, invalid);
         if (conversation is null) return new() { Ok = false, Error = error, Steps = [.. steps.Select(static s => new StepAnswer { Step = NameOf(s), Effect = Effects.NotRun })] };
+        // Before its first tab is opened, as far as it goes: a tab can download from the start.
+        var folders = allowed(AccessClass.Files) && context.Environment.Files is { } files ? new AgentFolders(files, settings.Downloads) : null;
+        try { if (folders is not null) await conversation.Downloads.AllowAsync(cancellationToken).ConfigureAwait(false); }
+        catch (BrowserException e) { return new() { Ok = false, Error = e.Error, Steps = [.. steps.Select(static s => new StepAnswer { Step = NameOf(s), Effect = Effects.NotRun })] }; }
         var options = new ActOptions
         {
             PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true, Allowed = allowed,
             Pictures = allowed(AccessClass.Capture) && await BlindAsync(context, cancellationToken).ConfigureAwait(false) is null ? settings.KeepScreenshots : null,
+            Keep = await conversation.LoginAsync(static () => Task.FromResult<BrowserLogin?>(null)).ConfigureAwait(false) is { } login ? login.KeepAsync : null,
+            Folders = folders, Secrets = settings.Secrets.IsDefaultOrEmpty ? null : new(settings.Secrets, context.Services?.GetService(typeof(HPD.Agent.Secrets.ISecretResolver)) as HPD.Agent.Secrets.ISecretResolver),
             Ask = async (sending, token) =>
             {
                 var reply = await context.AskPermissionAsync(BrowserSending.Authority, JsonSerializer.SerializeToElement(sending, BrowserJson.Default.BrowserSending), token).ConfigureAwait(false);
@@ -91,19 +97,25 @@ public sealed partial class BrowserToolHarness
         ArgumentNullException.ThrowIfNull(look);
         // Without a browser a mistake is said all the same.
         if (StepChecks.Of(look) is { } wrong) return new() { Ok = false, Error = wrong };
-        var (conversation, error) = await OpenAsync(context, cancellationToken).ConfigureAwait(false);
+        var (conversation, error) = await OpenAsync(context, _config.For(context), cancellationToken).ConfigureAwait(false);
         return conversation is null ? new() { Ok = false, Error = error } : await BrowserObserver.RunAsync(conversation, look, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>What this thread has of the agent's browser, which starts when it is first used, or why there is none.</summary>
-    private static async Task<(BrowserConversation? Conversation, BrowserError? Error)> OpenAsync(FunctionExecutionContext context, CancellationToken cancellationToken)
+    private static async Task<(BrowserConversation? Conversation, BrowserError? Error)> OpenAsync(FunctionExecutionContext context, BrowserHarnessConfig settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         try
         {
-            var hub = await BrowserHub.ForAsync(await context.OpenServiceAsync<IBrowser>(cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            var hub = await BrowserHub.ForAsync(await context.Environment.OpenServiceAsync<IBrowser>(cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             var conversation = await hub.ConversationAsync(new(context.SessionId, context.ThreadId, context.AgentId), context.GetAgentResource<BrowserTabs>()?.From ?? 1, cancellationToken).ConfigureAwait(false);
             if (context.GetAgentResource<BrowserTabs>() is { } tabs) conversation.Pictures.Next = Math.Max(conversation.Pictures.Next, tabs.FromPicture);
+            if (settings.Login is { Length: > 0 } name)
+            {
+                var store = context.Services?.GetService(typeof(HPD.Agent.Secrets.ISecretStore)) as HPD.Agent.Secrets.ISecretStore;
+                if (store is null) return (null, new("invalid_settings", "browser.login needs a place to keep it.", "Register an ISecretStore in the application's services, and give it to the runtime with AddSecretResolver too."));
+                await conversation.LoginAsync(async () => { var login = new BrowserLogin(conversation, name, store); await login.BeginAsync(CancellationToken.None).ConfigureAwait(false); return login; }).WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
             return (conversation, null);
         }
         catch (AgentEnvironmentException e) { return (null, new(e.Code, e.Message)); }
@@ -130,7 +142,7 @@ public sealed partial class BrowserToolHarness
         if (invalid is not null) return Refused(invalid);
         if (!allowed(AccessClass.Capture)) return Refused(new(Refusal.PolicyDenied.Token(), "Pictures are not allowed here.", "BrowserObserve reads the same page as text."));
         if (await BlindAsync(context, cancellationToken).ConfigureAwait(false) is { } blind) return Refused(blind);
-        var (conversation, error) = await OpenAsync(context, cancellationToken).ConfigureAwait(false);
+        var (conversation, error) = await OpenAsync(context, _config.For(context), cancellationToken).ConfigureAwait(false);
         if (conversation is null) return Refused(error!);
         var taken = await BrowserCapturer.RunAsync(conversation, tab, on, whole, labels, settings.KeepScreenshots, cancellationToken).ConfigureAwait(false);
         var text = new TextContent(JsonSerializer.Serialize(taken.Result, Plain.BrowserCaptureResult));

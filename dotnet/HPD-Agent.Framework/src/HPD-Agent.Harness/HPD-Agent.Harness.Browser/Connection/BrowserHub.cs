@@ -67,6 +67,9 @@ internal sealed class BrowserHub
         if (values.Last.ValueKind == JsonValueKind.Object && values.Last.TryGetProperty("collector", out var collector)) Collector = collector.GetString();
     }
 
+    /// <summary>Whose a download is, until it ends.</summary>
+    private readonly ConcurrentDictionary<string, BrowserConversation> _loading = new(StringComparer.Ordinal);
+
     /// <summary>A part of the browser with cookies, storage and tabs of its own, and no downloads.</summary>
     public async Task<BrowserConversation> OpenConversationAsync(CancellationToken cancellationToken = default)
     {
@@ -171,6 +174,7 @@ internal sealed class BrowserHub
         foreach (var kind in BrowserEvents.Kinds(Client.Protocol, m.Method))
         {
             if (kind is BrowserEvent.DocumentChanged or BrowserEvent.TabClosed && Frame() is { } changed && _documents.TryRemove(changed, out var document)) document.TrySetResult();
+            if (kind == BrowserEvent.Held && Whose() is { Empty: true }) { BrowserLogin.Empty(this, m); continue; }
             if (SendingGate.Wants(kind, m.Params))
             {
                 var tab = kind == BrowserEvent.TargetDetached ? _sessions.GetValueOrDefault(Text("sessionId")!)
@@ -207,8 +211,16 @@ internal sealed class BrowserHub
                 case BrowserEvent.Request or BrowserEvent.Response or BrowserEvent.RequestFailed when Whose() is { } asked:
                     Heard(asked.Traffic, kind, m.Params);
                     break;
-                case BrowserEvent.DownloadStarted when (Whose() ?? Tab(Text("frameId") ?? "")) is { } loads:
-                    loads.Traffic.Add(new(NoteKinds.Download, $"The page began to download \"{Text("suggestedFilename")}\"."));
+                case BrowserEvent.DownloadStarted when (Whose() ?? Tab(Text("frameId") ?? ""))?.Conversation is { } loads && (Text("guid") ?? Text("download") ?? Text("navigation")) is { } begun:
+                    _loading[begun] = loads;
+                    loads.Downloads.Begins(begun, Text("suggestedFilename") ?? "");
+                    if (loads.Downloads.Folder is null) (Whose() ?? Tab(Text("frameId") ?? ""))!.Traffic.Add(new(NoteKinds.Download, $"The page began to download \"{Text("suggestedFilename")}\". Files are not allowed here, so it was not saved."));
+                    break;
+                case BrowserEvent.DownloadEnded when Text("state") != "inProgress" && (Text("guid") ?? Text("download") ?? Text("navigation")) is { } ended && _loading.TryRemove(ended, out var loaded):
+                    loaded.Downloads.Ends(ended, (Text("state") ?? Text("status")) is "completed" or "complete", Text("filepath"));
+                    break;
+                case BrowserEvent.FileChooser when Whose()?.Chooser is { } chooser:
+                    chooser.TrySetResult((m.Params.Clone(), m.Session));
                     break;
                 case BrowserEvent.TabClosed when (Text("targetId") ?? Text("context")) is { } id && Tab(id) is { } closed:
                     Remove(closed, "it was closed");
@@ -358,6 +370,15 @@ internal sealed class BrowserTab(string id, string? session)
     /// <summary>The rows that were last collected in it, for who goes on with them.</summary>
     public Collection? Collected { get; set; }
 
+    /// <summary>Nothing it asks for leaves the browser.</summary>
+    public volatile bool Empty;
+
+    /// <summary>The document for which the agent was told of its secrets.</summary>
+    public int Offered { get; set; } = -1;
+
+    /// <summary>Who waits for the page to ask for a file.</summary>
+    public TaskCompletionSource<(JsonElement Said, string? Session)>? Chooser { get; set; }
+
     private TaskCompletionSource<PageDialog> _asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Ends when the page asks something that has to be answered first. When it does already, it has ended.</summary>
@@ -427,6 +448,20 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
 
     public string Id => id;
     public BrowserHub Hub => hub;
+
+    private Task<BrowserLogin?>? _login;
+
+    /// <summary>Its kept login, put in place by whoever asks first, before a page is opened.</summary>
+    public Task<BrowserLogin?> LoginAsync(Func<Task<BrowserLogin?>> begin) { lock (_tabs) return _login is null or { IsFaulted: true } or { IsCanceled: true } ? _login = begin() : _login; }
+
+    /// <summary>The tabs until now were nobody's: the next one is the first.</summary>
+    public void BeginAnew() { lock (_tabs) _named = 0; _tabs.Clear(); Told.Clear(); _current = null; }
+
+    /// <summary>The secrets its pages were given, which are told to nobody.</summary>
+    public Blanks Blanks { get; } = new();
+
+    /// <summary>Its files, both ways.</summary>
+    public BrowserDownloads Downloads => field ?? Interlocked.CompareExchange(ref field, new(hub, this), null) ?? field;
 
     /// <summary>The pictures that were taken, for who points into one.</summary>
     public BrowserPictures Pictures { get; } = new();
@@ -545,5 +580,6 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
         if (hub.Client.End is not null) return;       // it ended with everything in it
         try { await new BrowserSteps(hub).RunAsync(SessionWork.CloseContext, new() { ["context"] = id }, default).ConfigureAwait(false); }
         catch (BrowserException) when (hub.Client.End is not null) { }
+        finally { await Downloads.DeleteAsync().ConfigureAwait(false); }
     }
 }

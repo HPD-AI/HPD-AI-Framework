@@ -35,15 +35,22 @@ internal sealed record PageOutcome(int Words, int Looks, bool Moved, bool Focus,
     /// <summary>A tab that it opened and that was closed again before anybody looked.</summary>
     public BrowserTab? Passed { get; init; }
 
+    /// <summary>A file came.</summary>
+    public bool Loads { get; init; }
+
     /// <summary>Nothing at all did, as far as anybody can tell.</summary>
     public bool Nothing => !Seen && Looks == 0 && Requests == 0;
 
     /// <summary>Something that can be seen came of it.</summary>
-    public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null || Spoke || Passed is not null;
+    public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null || Spoke || Passed is not null || Loads;
 }
 
 /// <summary>Where things stood before a step.</summary>
-internal sealed record PageMark(IReadOnlyList<PagePlace> Places, int Started, int Documents, int Moves, int Ended, long Traffic, IReadOnlySet<string> Tabs, long At);
+internal sealed record PageMark(IReadOnlyList<PagePlace> Places, int Started, int Documents, int Moves, int Ended, long Traffic, IReadOnlySet<string> Tabs, long At)
+{
+    /// <summary>How many downloads the conversation had.</summary>
+    public int Loads { get; init; }
+}
 
 /// <summary>
 /// Acts on a tab as a person's hand would: through the browser, with a pointer and keys. Before, it asks the page whether the element is there, can be used and is not covered; after, whether anything came of it.
@@ -156,7 +163,7 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
         if (at is not null && at.Depth > 0) places.Add(at);
         foreach (var place in places) await SayAsync(place, "mark", [], cancellationToken).ConfigureAwait(false);
         var m = Tab.Moves;
-        return Mark = new(places, m.Started, m.Documents, m.Places, m.Ended, Tab.Traffic.Sequence, conversation.TabsEver.Select(static t => t.Id).ToHashSet(StringComparer.Ordinal), System.Environment.TickCount64);
+        return Mark = new(places, m.Started, m.Documents, m.Places, m.Ended, Tab.Traffic.Sequence, conversation.TabsEver.Select(static t => t.Id).ToHashSet(StringComparer.Ordinal), System.Environment.TickCount64) { Loads = conversation.Downloads.Begun };
     }
 
     /// <summary>The last mark that nobody is done with.</summary>
@@ -238,7 +245,7 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
                 catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { if (place.Depth > 0) words++; }            // the frame went with the step
         var opened = conversation.Tabs.Where(t => !mark.Tabs.Contains(t.Id) && (t.OpenedBy == Tab.Id || t.OpenedBy is null)).OrderBy(static t => t.Number).LastOrDefault();
         return new(words, looks, moved, focus, m.Documents != mark.Documents, m.Places != mark.Moves, opened, Tab.Dialog is { IsCompletedSuccessfully: true } asks ? asks.Result : null, Tab.Traffic.CountSince(mark.Traffic))
-            { Passed = Conversation.TabsEver.Where(t => t.Closed && t.OpenedBy == Tab.Id && !mark.Tabs.Contains(t.Id)).MaxBy(static t => t.Number) };
+            { Loads = Conversation.Downloads.Folder is not null && Conversation.Downloads.Begun > mark.Loads, Passed = Conversation.TabsEver.Where(t => t.Closed && t.OpenedBy == Tab.Id && !mark.Tabs.Contains(t.Id)).MaxBy(static t => t.Number) };
     }
 
     /// <summary>What changes from here on, the page does by itself.</summary>
@@ -377,13 +384,16 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
         }
     }
 
+    /// <summary>The address of the document in a frame, as the browser has it.</summary>
+    public async Task<string?> AddressAsync(PagePlace place, CancellationToken cancellationToken) => Text(await SayAsync(place, "here", [], cancellationToken).ConfigureAwait(false), "at");
+
     /// <summary>Puts the cursor after what has the keyboard holds, or chooses all of it.</summary>
     public Task PlaceAsync(Keyboard keyboard, bool all, CancellationToken cancellationToken) => SayAsync(keyboard.Place, "focus", new() { ["all"] = all, ["place"] = true }, cancellationToken);
 
     /// <summary>Writes into a field that has the keyboard. What was chosen goes. Keys for anything else are stopped.</summary>
     /// <param name="text">Its line breaks are letters, and not the enter key, which sends in many places.</param>
     /// <returns>Where the keyboard went when the page gave it to something else before the end, and the field that had it last.</returns>
-    public async Task<(PageThing? Strayed, string? Last)> WriteAsync(PagePlace place, string field, string text, CancellationToken cancellationToken)
+    public async Task<(PageThing? Strayed, string? Last)> WriteAsync(PagePlace place, string field, string text, CancellationToken cancellationToken, Action<string?>? checks = null)
     {
         text = text.ReplaceLineEndings("\n");
         var bidi = Protocol == BrowserProtocol.Bidi;
@@ -391,10 +401,12 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
         if (text.Any(static c => c is >= '\uE000' and <= '\uE05D')) throw new BrowserException(Refusal.TextDropped, "The text has characters that stand for keys, which cannot be typed as letters.");
         if (bidi && text.Contains('\t')) throw new BrowserException(Refusal.TextDropped, "This browser takes a tab for the key that goes to the next field.") { Hint = "Use spaces." };
         Interrupted = false;
-        await SayAsync(place, "types", new() { ["on"] = field }, cancellationToken).ConfigureAwait(false);
         _leaves = (Tab.Moves.Started, Tab.Moves.Documents);
+        // From here on the keys go into this field of this document or nowhere.
+        var opened = await SayAsync(place, "types", new() { ["on"] = field }, cancellationToken).ConfigureAwait(false);
         try
         {
+            checks?.Invoke(Text(opened, "at"));
             if (text.Length == 0) await ChordAsync(place, KeyChord.Parse("backspace"), false, cancellationToken).ConfigureAwait(false);
             else if (bidi && text.Contains('\n'))
                 foreach (var (line, i) in text.Split('\n').Select(static (l, i) => (l, i)))
@@ -555,6 +567,8 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
         StepCondition.NotCarried => !values.ContainsKey("carried"),
         StepCondition.CharacterHasKey => values.ContainsKey("key"),
         StepCondition.CharacterWithoutKey => !values.ContainsKey("key"),
+        StepCondition.TargetIsField => values.ContainsKey("element"),
+        StepCondition.ChooserNamedField => values.ContainsKey("node"),
         _ => base.Holds(condition, values),
     };
 
@@ -592,7 +606,7 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
     {
         switch (work)
         {
-            case HarnessWork.TopPoint or HarnessWork.TypeKeys or HarnessWork.Whole: break;
+            case HarnessWork.TopPoint or HarnessWork.TypeKeys or HarnessWork.Whole or HarnessWork.AllowedFile: break;       // they were copied from the agent's folders
             case HarnessWork.DragEnd: await DragEndAsync(values).ConfigureAwait(false); break;
             case HarnessWork.Chord:
                 if (values.TryGetValue("held", out var held))

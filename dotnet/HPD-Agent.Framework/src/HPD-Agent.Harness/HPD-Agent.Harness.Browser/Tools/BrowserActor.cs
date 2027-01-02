@@ -19,6 +19,15 @@ internal sealed record ActOptions
     /// <summary>Asks before a page sends something because of a step. Null: nobody is asked.</summary>
     public Func<BrowserSending, CancellationToken, Task<SendingAnswer>>? Ask { get; init; }
 
+    /// <summary>Keeps the login as it is now, and gives what there is to say of it.</summary>
+    public Func<CancellationToken, Task<string?>>? Keep { get; init; }
+
+    /// <summary>The secrets it was given; null when it has none.</summary>
+    public BrowserSecrets? Secrets { get; init; }
+
+    /// <summary>The agent's folders; null when it has none, or files are not allowed.</summary>
+    public AgentFolders? Folders { get; init; }
+
     /// <summary>How many pictures the model is sent; null when it is to get none.</summary>
     public int? Pictures { get; init; }
 
@@ -45,6 +54,15 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
 
     public async Task<BrowserActResult> RunAsync(IReadOnlyList<BrowserStep> steps, CancellationToken cancellationToken)
     {
+        var result = await DoAllAsync(steps, cancellationToken).ConfigureAwait(false);
+        if (conversation?.Blanks is not { Any: true } blanks) return result;
+        // What is for programs alone is no part of the text.
+        var clean = blanks.Of(result, BrowserJson.Default.BrowserActResult);
+        return clean with { Taken = result.Taken, Steps = [.. clean.Steps.Zip(result.Steps, static (c, r) => c with { Collected = r.Collected, Told = r.Told })] };
+    }
+
+    private async Task<BrowserActResult> DoAllAsync(IReadOnlyList<BrowserStep> steps, CancellationToken cancellationToken)
+    {
         if (steps.Count == 0) return new() { Ok = false, Steps = [], Error = new(Refusal.InvalidStep.Token(), "There are no steps.", "Give 1 to 64.") };
         var wrong = StepChecks.Of(steps);
         if (wrong.Count > 0) return new() { Ok = false, Steps = [.. steps.Select((s, i) => Answer(s, wrong.ContainsKey(i) ? Effects.Refused : Effects.NotRun) with { Error = wrong.GetValueOrDefault(i) })] };
@@ -68,8 +86,13 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
                     continue;
                 }
                 answers.Add(await OneAsync(step, cancellationToken).ConfigureAwait(false));
+                await SavedAsync(cancellationToken).ConfigureAwait(false);
                 ended = answers[^1].Error is not null;
             }
+
+            if (options.Keep is { } keep)
+                try { if (await keep(cancellationToken).ConfigureAwait(false) is { } kept) _notes.Add(new(NoteKinds.Warning, kept)); }
+                catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { _notes.Add(new(NoteKinds.Warning, $"The login could not be kept: {e.Message}")); }
 
             var ok = error is null && answers.All(static a => a.Error is null && a.Effect != Effects.NotRun);
             var (page, tabs) = await WhereAsync(cancellationToken).ConfigureAwait(false);
@@ -116,6 +139,11 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         {
             var (view, text) = await new PageShower(Actor(tab), tab).ShowAsync(answer: options.Answer, stands: options.Stands, told: told, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (view.Behind) _notes.Add(new(NoteKinds.Warning, "A dialog of the page is open, and only that is shown. The page behind it cannot be used until it is closed."));
+            if (options.Secrets is { } secrets && text.Contains("(secret, empty)", StringComparison.Ordinal) && secrets.At(tab.Seen?.Address) is var fit && fit.Any() && tab.Offered != tab.Moves.Documents)
+            {
+                tab.Offered = tab.Moves.Documents;
+                _notes.Add(new(NoteKinds.Secret, $"For this site you were given {string.Join(" and ", fit.Select(static s => $"\"{s}\""))}: fill it in with \"secret\" in place of \"value\"."));
+            }
             return (text, view.Drawn);
         }
         catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost)
@@ -163,7 +191,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         try
         {
             var tab = conversation.TabNamed(TabOf(step));
-            _hold = await conversation.Sending.HoldAsync(tab, (sending, token) => ask(BrowserSending.Of(sending, name, _on), token), cancellationToken).ConfigureAwait(false);
+            _hold = await conversation.Sending.HoldAsync(tab, (sending, token) => ask(conversation.Blanks.Of(BrowserSending.Of(sending, name, _on), BrowserJson.Default.BrowserSending), token), cancellationToken).ConfigureAwait(false);
         }
         catch (BrowserException e) { return Answer(step, Effects.Refused) with { Error = e.Error }; }
         var hold = _hold;
@@ -333,7 +361,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         var view = await actor.ReadAsync(200, cancellationToken).ConfigureAwait(false);
         if (actor.NotOpened is { } why) throw new StepFailed(new() { Effect = Effects.SuspectedNoop, Error = (to is "back" or "forward" or "reload" ? new BrowserException(Refusal.NavigationFailed, "The page did not open.") : PageActor.Failed(to, why.Length > 0 ? why : "the browser shows an error")).Error });
         var went = tab.Moves.Documents != mark.Documents || tab.Moves.Places != mark.Moves || tab.Seen?.Address != before;
-        if (!went && tab.Traffic.Look().Notes.FirstOrDefault(static n => n.Kind == NoteKinds.Download) is not null) return new() { Effect = Effects.Confirmed };
+        if (!went && conversation.Downloads.Begun > mark.Loads) return new() { Effect = Effects.Confirmed };
         if (!went) throw new StepFailed(new() { Effect = Effects.Unverifiable, Error = new(Refusal.WaitTimeout.Token(), $"The page did not open within {BrowserTiming.Load.TotalSeconds:0} seconds.", "It may still come: look at the page.") });
         if (view.Loading) _notes.Add(new(NoteKinds.StillLoading, "The page can be read and is still loading."));
         return new() { Effect = Effects.Confirmed, Got = view.Status >= 400 ? Json(new JsonObject { ["status"] = view.Status }) : null };
@@ -355,7 +383,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         var tab = step.Tab is null ? conversation.Tabs.FirstOrDefault(static t => t.Dialog.IsCompletedSuccessfully) ?? current : current;
         conversation.Current = tab;
         var (actor, asked) = (Actor(tab), tab.Dialog);
-        var mark = new PageMark([new(tab.Id)], tab.Moves.Started, tab.Moves.Documents, tab.Moves.Places, tab.Moves.Ended, tab.Traffic.Sequence, new HashSet<string>(conversation.TabsEver.Select(static t => t.Id)), System.Environment.TickCount64);
+        var mark = new PageMark([new(tab.Id)], tab.Moves.Started, tab.Moves.Documents, tab.Moves.Places, tab.Moves.Ended, tab.Traffic.Sequence, new HashSet<string>(conversation.TabsEver.Select(static t => t.Id)), System.Environment.TickCount64) { Loads = conversation.Downloads.Begun };
         await actor.AnswerAsync(step.Accept, step.Text, cancellationToken).ConfigureAwait(false);
         // It is answered, whatever the page does next. What it asks then is told beside it.
         try { await ComesAsync(actor, mark, null, cancellationToken, look: false).ConfigureAwait(false); }
@@ -426,7 +454,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
             StepAnswer answer;
             try
             {
-                thing = await actor.ResolveAsync(step.In is null || field.On.In is not null || field.On.Ref is not null ? field.On : field.On with { In = step.In }, field is CheckedField ? "tick" : "write", cancellationToken).ConfigureAwait(false);
+                thing = await actor.ResolveAsync(step.In is null || field.On.In is not null || field.On.Ref is not null ? field.On : field.On with { In = step.In }, field is CheckedField ? "tick" : field is FilesField ? "file" : "write", cancellationToken).ConfigureAwait(false);
                 _on = thing.On;
                 conversation.Sending.FilledIn(thing.Place.Frame ?? actor.Tab.Id);
                 answer = await FieldAsync(actor, thing, field, cancellationToken).ConfigureAwait(false);
@@ -475,7 +503,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
 
     private async Task<StepAnswer> FieldAsync(PageActor actor, PageFind thing, FormField field, CancellationToken cancellationToken)
     {
-        if (field is FilesField or SecretField) throw new BrowserException(Refusal.ActionUnsupported, $"{(field is FilesField ? "Files" : "Secrets")} cannot be filled in yet.");
+        if (field is FilesField files) return await GiveAsync(actor, thing, files, cancellationToken).ConfigureAwait(false);
         if (field.On.Ref is not null) await actor.SameAsync(thing, cancellationToken).ConfigureAwait(false);
         var (now, _, _) = await actor.HeldAsync(thing, null, cancellationToken).ConfigureAwait(false) ?? throw new BrowserException(Refusal.StaleElement, $"{thing.Ref} is not on the page any more.");
         switch (field)
@@ -512,6 +540,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
                     "file" => throw Cannot(now, "given a text", "Give files."),
                     _ => await WriteAsync(actor, thing, text, field.On.Ref is not null, cancellationToken).ConfigureAwait(false),
                 };
+            case SecretField { Secret: var name }: return await SecretAsync(actor, thing, now, name, field.On.Ref is not null, cancellationToken).ConfigureAwait(false);
             default: throw new ArgumentOutOfRangeException(nameof(field));
         }
     }
@@ -596,13 +625,13 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         return new() { On = now.On, Effect = pressed.Effect, Got = PageActor.Text(one, "name") is { } name && name != wanted ? Json(name) : null };
     }
 
-    private async Task<StepAnswer> WriteAsync(PageActor actor, PageFind thing, string text, bool strict, CancellationToken cancellationToken)
+    private async Task<StepAnswer> WriteAsync(PageActor actor, PageFind thing, string text, bool strict, CancellationToken cancellationToken, Action<string?>? checks = null)
     {
         await actor.ReadyAsync(thing, false, strict, cancellationToken).ConfigureAwait(false);
         var mark = await actor.MarkAsync(thing.Place, cancellationToken).ConfigureAwait(false);
         var (field, before) = await CursorAsync(actor, thing, true, cancellationToken).ConfigureAwait(false);
         if (before.Line && text.AsSpan().ContainsAny('\n', '\r')) throw new BrowserException(Refusal.TextDropped, $"{before.Said} takes one line, and the text has several.") { Hint = "A line break there would send the form." };
-        var (strayed, last) = text.Length > 0 || before.Value is not "" || before.Secret ? await actor.WriteAsync(field.Place, field.Ref, text, cancellationToken).ConfigureAwait(false) : (null, null);
+        var (strayed, last) = text.Length > 0 || before.Value is not "" || before.Secret ? await actor.WriteAsync(field.Place, field.Ref, text, cancellationToken, checks).ConfigureAwait(false) : (null, null);
         var broken = actor.Interrupted;
         await ComesAsync(actor, mark, field, cancellationToken, Field, false).ConfigureAwait(false);
         await WholeAsync(actor, field, before, strayed, broken, cancellationToken).ConfigureAwait(false);

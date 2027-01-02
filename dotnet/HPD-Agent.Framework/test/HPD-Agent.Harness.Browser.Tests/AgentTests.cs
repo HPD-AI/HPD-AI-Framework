@@ -85,6 +85,34 @@ public sealed class AgentTests(ITestOutputHelper output)
         Answer(5).GetProperty("error").GetProperty("message").GetString().Should().Contain("Leave?");
     }
 
+    /// <summary>It gives a page a file of its folder, and has what the page gives in its folder afterwards.</summary>
+    [SkippableTheory]
+    [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]
+    [InlineData("HPD_TEST_FIREFOX")]
+    public async Task An_agent_gives_and_takes_files(string variable)
+    {
+        var path = System.Environment.GetEnvironmentVariable(variable);
+        Skip.If(string.IsNullOrEmpty(path), $"{variable} names a browser.");
+        Skip.If(variable.EndsWith("FIREFOX") && OperatingSystem.IsWindows(), "Firefox does not run in a sandbox of Windows itself.");
+        var folder = Directory.CreateTempSubdirectory("hpd-files-test-").FullName;
+        File.WriteAllText(Path.Combine(folder, "in.txt"), "hello");
+        var page = PageTests.Address("<title>Files</title><label>Text <input type=file onchange=\"this.files[0].text().then(t=>{const a=document.createElement('a');a.textContent='Result';a.download='out.txt';a.href='data:text/plain,'+t.toUpperCase();document.body.append(a)})\"></label>");
+        var model = new Script(
+            $$$"""{"steps":[{"step":"navigate","to":"{{{page}}}"},{"step":"fill","fields":[{"on":{"name":"Text"},"files":["in.txt"]}]},{"step":"wait","on":{"text":"Result"}},{"step":"click","on":{"name":"Result"}}]}""");
+        var environment = new LocalEnvironment(folder) { Internet = SandboxInternet.Blocked };
+        environment.Services["browser"] = variable.EndsWith("FIREFOX") ? new FirefoxBrowser { Path = path } : new ChromeBrowser { Path = path };
+        var agent = new AgentConfig { Name = "browser" }.WithToolHarness<BrowserToolHarness>(static o => o.Configure(new BrowserHarnessConfig { Allow = ["page", "files"], Downloads = "saved/today" }))
+            .UseEnvironment(static e => e.Files()).WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
+        await using (var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model)).WithRuntimeId("runtime-1").WithPermissions(AuthorizationMode.Bypass).AddAgent("browser", agent, isDefault: true).WithEnvironment(environment).BuildAsync())
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
+            output.WriteLine(model.Results[0]);
+        }
+        File.ReadAllText(Path.Combine(folder, "saved", "today", "out.txt")).Should().Be("HELLO");
+        Directory.Delete(folder, true);
+    }
+
     /// <summary>It opens a page, fills in a form and sends it, and is told what came of it.</summary>
     [SkippableTheory]
     [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]
