@@ -171,62 +171,69 @@ public sealed class PlacementTests : IDisposable
                                                && s.Moving.From[Mesh.Data] == Entry.Partial && s.Moving.To.IsWhole);
     }
 
-    [Fact]
-    public void ThePlan_LeavesAGradientThatIsAddedUp_InParts_UntilTheUpdate()
+    /// <summary>Two batches added up into one update, on a mesh: the weights, and the sum that waits for the second one.</summary>
+    private static Graph AddingUp()
     {
         Tensor x = new(Op.Input, [8, 5]), now = new(Op.Input, []), w = new(Op.Weight, [5, 3]), so = new(Op.Weight, [5, 3]);
-        var loss = Sum(MatMul(x, w));
-        var sum = so + Gradients.Core(loss, [w])[w] * 8f;
+        var sum = so + Gradients.Core(Sum(MatMul(x, w)), [w])[w] * 8f;
         var total = sum / (Tensor)16f;
-        var graph = new Graph([x, now], [], [w, so], [new(0, Where(now, w - total, w)), new(1, Where(now, 0f, sum))])
+        return new Graph([x, now], [], [w, so], [new(0, Where(now, w - total, w)), new(1, Where(now, 0f, sum))])
         {
-            Summed = [new(total, 0, now)]
+            Summed = [new(total, 0)]
         };
-        var mesh = new Mesh(4, 1);
-        var (plan, _, weights) = Planner.Plan(
-            graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), Home.Whole.On(so, mesh, used: false, summed: true)]);
-
-        Assert.Equal(Entry.Partial, weights[1][Mesh.Data]);
-        // One move adds up, and only when the weights change.
-        var move = Assert.Single(plan.Steps, s => s.Op == Op.Move && s.Moving!.From[0].Holds == Holds.Partial);
-        Assert.Equal(2, move.Inputs.Length);
     }
 
     /// <summary>
-    /// A step with a move under a condition is compiled again each time: read back from the cache it breaks the CPU
-    /// plugin, so none is kept.
+    /// A file holds one number for each that is kept, so nothing is kept as parts of a sum: a run that went on from the
+    /// file would add up in another order than the one that did not stop, and get other last bits.
     /// </summary>
-    [PjrtFact]
-    public void AStepThatMovesUnderACondition_IsNotKept()
+    [Fact]
+    public void ThePlan_AddsUpAGradientBeforeItIsKept()
     {
-        var engine = new PjrtEngine(cache: new ProgramCache(_folder));
-        if (engine.Devices < 2)
+        var mesh = new Mesh(4, 1);
+        var graph = AddingUp();
+        var home = Home.Whole.On(graph.Weights[1], mesh, used: false);
+        var (plan, _, weights) = Planner.Plan(graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), home]);
+
+        Assert.True(weights[1].IsWhole);
+        var move = Assert.Single(plan.Steps, s => s.Op == Op.Move && s.Moving!.From[0].Holds == Holds.Partial);
+        Assert.Equal(Holds.Whole, move.Moving!.To[0].Holds);
+        // Added up before it joins what waits, and for every batch.
+        Assert.Contains(plan.Steps, s => s.Op == Op.Add && s.Inputs.Contains(plan.Weights[1]));
+        Assert.Single(move.Inputs);
+    }
+
+    [PjrtFact]
+    public void AStepThatAddsUp_IsKept_AndWorksWhenItIsReadBack()
+    {
+        if (new PjrtEngine().Devices < 2)
             return;
-        Tensor x = new(Op.Input, [8, 5]), now = new(Op.Input, []), w = new(Op.Weight, [5, 3]), so = new(Op.Weight, [5, 3]);
-        var sum = so + Gradients.Core(Sum(MatMul(x, w)), [w])[w];
-        var total = sum * 0.5f;
-        var graph = new Graph([x, now], [], [w, so], [new(0, Where(now, w - total, w)), new(1, Where(now, 0f, sum))])
-        {
-            Summed = [new(total, 0, now)]
-        };
-        var mesh = new Mesh(2, 1);
-        var plan = Plan.On(graph, mesh, [Role.Rows, Role.Same], [Layout.Whole(mesh), Home.Whole.On(so, mesh, used: false, summed: true)]);
-
-        var program = engine.Compile(plan).Prepare(Weights.None);
-        var held = program.Hold();
-        for (int i = 0; i < 2; i++)
-        {
-            held[i] = engine.Hold(ElementType.Float32, 15);
-            held[i]!.Write(StoredWeight.Of(new float[15]));
-        }
         float[] numbers = Made.Numbers(new Random(1), 40);
-        program.Run([numbers, [0f]], held);
-        program.Run([numbers, [1f]], held);
-
-        // Half of the two batches added up, which is the sum of each column of the rows, taken off a weight that was zero.
         var expected = Enumerable.Range(0, 15).Select(i => -Enumerable.Range(0, 8).Sum(row => numbers[row * 5 + i / 3])).ToArray();
-        Near.Check(expected, held[0]!.Read(keep: true).Floats(), 1e-5f, "weights");
-        Assert.Empty(Directory.GetFiles(_folder));
+        var mesh = new Mesh(2, 1);
+        int kept = 0;
+        for (int start = 0; start < 2; start++)
+        {
+            var engine = new PjrtEngine(cache: new ProgramCache(_folder));
+            var graph = AddingUp();
+            var plan = Plan.On(graph, mesh, [Role.Rows, Role.Same],
+                [Layout.Whole(mesh), Home.Whole.On(graph.Weights[1], mesh, used: false)]);
+            var program = engine.Compile(plan).Prepare(Weights.None);
+            var held = program.Hold();
+            for (int i = 0; i < 2; i++)
+            {
+                held[i] = engine.Hold(ElementType.Float32, 15);
+                held[i]!.Write(StoredWeight.Of(new float[15]));
+            }
+            program.Run([numbers, [0f]], held);
+            program.Run([numbers, [1f]], held);
+
+            // Half of the two batches added up, which is the sum of each column of the rows, taken off a weight that was zero.
+            Near.Check(expected, held[0]!.Read(keep: true).Floats(), 1e-5f, "weights");
+            if (start == 0)
+                Assert.NotEqual(0, kept = Directory.GetFiles(_folder).Length);
+            Assert.Equal(kept, Directory.GetFiles(_folder).Length);
+        }
     }
 
     /// <summary>

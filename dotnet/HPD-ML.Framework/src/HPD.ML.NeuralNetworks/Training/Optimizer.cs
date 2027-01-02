@@ -703,16 +703,7 @@ public abstract class Optimizer
             }
         }
 
-        // The added up gradients, which the devices that share the rows may each keep a part of until they are used.
-        private State Added
-        {
-            get
-            {
-                var state = Shaped(SumName);
-                state.Summed = true;
-                return state;
-            }
-        }
+        private State Added => Shaped(SumName);
 
         // What has a number for each number of the weight, and so is shared among devices as the weight is.
         private State Shaped(string name)

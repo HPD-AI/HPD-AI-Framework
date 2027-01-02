@@ -1,7 +1,6 @@
 namespace HPD.ML.NeuralNetworks;
 
 using System.Numerics;
-using System.Numerics.Tensors;
 
 /// <summary>
 /// Where an axis is cut into the parts that the devices of one direction hold: part k runs from where it begins to
@@ -228,23 +227,15 @@ internal sealed class Layout : IEquatable<Layout>
 
     /// <summary>
     /// Puts what every device holds together. <paramref name="part"/> gives what a device holds; it is asked for one of
-    /// those that hold the same.
+    /// those that hold the same. Not for parts of a sum: nothing is kept as those.
     /// </summary>
     public void Join(Mesh mesh, int[] sizes, Func<int, float[]> part, Span<float> whole)
     {
-        bool sums = this.IsPartial();
-        if (sums)
-            whole.Clear();
         for (int device = 0; device < mesh.Devices; device++)
         {
             if (!First(mesh, device, Holds.Whole))
                 continue;
-            var held = part(device);
-            if (!sums)
-                Put(mesh, device, sizes, held, whole);
-            else
-                foreach (var (there, here, length) in Runs(mesh, device, sizes))
-                    TensorPrimitives.Add(whole.Slice(there, length), held.AsSpan(here, length), whole.Slice(there, length));
+            Put(mesh, device, sizes, part(device), whole);
         }
     }
 

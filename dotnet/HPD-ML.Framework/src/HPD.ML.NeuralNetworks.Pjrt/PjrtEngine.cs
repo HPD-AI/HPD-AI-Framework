@@ -93,10 +93,6 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         Interlocked.Increment(ref Programs);
         var library = Library;
         var version = typeof(PjrtEngine).Assembly.GetName().Version;
-        // A step with a move under a condition is not kept. The CPU plugin of the tests, when it loads one that holds an
-        // operation among devices under a condition, writes past its memory: the process then dies, now or later.
-        if (module.Contains("\"stablehlo.if\"", StringComparison.Ordinal))
-            return library.Compile(module, devices, repeatable);
         return _cache.Get(
             ProgramCache.Key($"{version}\n{library.Identity(devices)}", library.CompileOptions(devices, repeatable), module),
             bytes => library.Deserialize(bytes), () => library.Compile(module, devices, repeatable), library.Serialize);
@@ -1161,7 +1157,11 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         }
     }
 
-    /// <summary>The part of a device of the mesh in a layout of this shape, which this goes on owning.</summary>
+    /// <summary>
+    /// The part of a device of the mesh in a layout of this shape, which this goes on owning. What lasts from run to run
+    /// is never kept as parts of a sum: a file holds one number for each, and a run that goes on from it must compute
+    /// with the same numbers as one that did not stop.
+    /// </summary>
     /// <param name="replica">Which device of the mesh.</param>
     /// <param name="devices">The engine's number of each device of the mesh.</param>
     public nint Part(int replica, int[] sizes, Mesh mesh, Layout layout, int[] devices, Memory memory)
@@ -1188,9 +1188,8 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
             int device = devices[replica];
             if (_parts[device] == 0)
             {
-                // Of parts of a sum, the first device holds the numbers, and the others 0.
                 int held = _spread.PartLength;
-                if (!_zero && layout.First(mesh, replica, Holds.Partial))
+                if (!_zero)
                     Keep(_parts, device, library.Send(layout.Part(mesh, replica, sizes, Numbers()), [held], device, _memory), held);
                 else
                 {

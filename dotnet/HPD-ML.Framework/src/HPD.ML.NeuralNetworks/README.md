@@ -703,7 +703,9 @@ long done = state.TryLoad("runs/state", out var reached) ? reached["batch"] : 0;
 state.Save("runs/state", new Dictionary<string, long> { ["batch"] = done });
 ```
 
-The loop goes on with the same bits as one that never stopped, on the same machine.
+The loop goes on with the same bits as one that never stopped, on the same machine, engine, devices and placement, also between
+the batches of an update. Other devices, or another number of them, add in another order and may give other last bits. On a
+GPU this also needs `repeatable`, which is on unless you give it up.
 
 - The file holds every weight and state, what each optimizer remembers (also gradients that are being added up), how often each
   step has run, its seed and its skipped updates, and your own numbers. Where your loop is, is yours to say.

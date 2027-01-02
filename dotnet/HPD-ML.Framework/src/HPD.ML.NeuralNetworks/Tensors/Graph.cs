@@ -32,11 +32,7 @@ internal sealed record Update(
 /// </summary>
 /// <param name="Value">The value in the step.</param>
 /// <param name="Weight">Which of <see cref="Graph.Weights"/> it is the gradient of.</param>
-/// <param name="When">
-/// A single number: where it is 0, the step does not use the gradient, the devices need not move anything, and the value
-/// may be 0 for all that reads it. So nothing that is kept may read it then. Null if it is always used.
-/// </param>
-internal sealed record Summed(Tensor Value, int Weight, Tensor? When = null);
+internal sealed record Summed(Tensor Value, int Weight);
 
 /// <summary>What to compute, in an order where every step comes after its inputs.</summary>
 internal sealed class Graph
