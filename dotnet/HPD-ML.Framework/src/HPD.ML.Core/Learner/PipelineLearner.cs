@@ -25,6 +25,10 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
     /// <summary>The same pipeline, with these folds where it cross-fits. It reports to the same observers.</summary>
     public PipelineLearner SplitAlike(SplitBy by) => new(_steps, by, _progress);
 
+    /// <summary>The steps from one to another, both included, as a pipeline that trains beside this one.</summary>
+    private PipelineLearner Segment(int first, int last)
+        => new([.. _steps[first..(last + 1)].Select(step => step is ILearner learner ? CrossFitting.ForFold(learner) : step)], _splitBy);
+
     public static PipelineLearner Join(object first, object next) => new(StepsOf(first, next));
 
     /// <summary>The single steps of two operands of <c>|</c>, each itself a step or several steps.</summary>
@@ -110,6 +114,9 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
 
         var train = input.TrainData;
         var validation = input.ValidationData;
+        // The first step that chose something by the labels for all training rows at once, and what went into it.
+        int chose = -1;
+        IDataHandle? beforeChoice = null, checkBeforeChoice = null;
         var transforms = new List<ITransform>(_steps.Length);
         var parameters = new List<ILearnedParameters>();
         using var kept = new KeptPlans(ct);
@@ -139,6 +146,8 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
                 var trainRows = i == 0 ? null : kept.Of(train);
                 var validationRows = i == 0 || validation is null ? null : kept.Of(validation);
                 var learner = CrossFitting.Unwrap(step);
+                if (chose < 0 && i < _lastLearner && CrossFitting.ChoosesForAllRows(step))
+                    (chose, beforeChoice, checkBeforeChoice) = (i, trainRows ?? train, validationRows ?? validation);
                 bool crossFit = CrossFitting.IsNeeded(_steps, i, train.Schema, output);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
@@ -157,9 +166,18 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
                 if (own is not null)
                     trainOutput = CheckOutput(own, fitted.Transform, train, i + 1);
                 else if (crossFit)
-                    trainOutput = CrossFitting.TrainOutput(
-                        step, stepInput with { TrainData = train }, fitted.Transform, GroupsAt(i), _splitBy,
-                        $"Pipeline step {i + 1} ({NameOf(step)})", ct);
+                {
+                    string name = $"Pipeline step {i + 1} ({NameOf(step)})";
+                    // A fold repeats the choice too, or the rows it holds out had a part in what it predicts them with.
+                    trainOutput = chose < 0 || chose == i
+                        ? CrossFitting.TrainOutput(
+                            step, stepInput with { TrainData = train }, fitted.Transform, GroupsAt(i), _splitBy, name, ct)
+                        : CrossFitting.TrainOutput(
+                            step, stepInput with { TrainData = beforeChoice!, ValidationData = checkBeforeChoice },
+                            fitted.Transform, GroupsAt(chose), _splitBy, name, ct,
+                            new(Segment(chose, i), train, Enumerable.Range(chose, i - chose).FirstOrDefault(
+                                j => !transforms[j].Properties.PreservesRowCount, -1) + 1));
+                }
                 validation = validationRows?.ReadOrSource ?? validation;
                 transforms.Add(fitted.Transform);
                 parameters.Add(fitted.Parameters);

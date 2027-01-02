@@ -67,8 +67,8 @@ public sealed class MutualInfoFeatureSelectionLearner : IFoldAware, IRequiresCol
 
     public bool LearnsFromLabels => true;
 
-    // Each fold would select other features, so a pipeline does not cross-fit it, and later steps see a selection that
-    // was made with their rows' labels.
+    // Each fold would select other features, so its own columns are not cross-fitted. A predictor after it whose output a
+    // later learner reads is cross-fitted together with it.
     bool IFoldAware.SameMeaningInEveryFold => false;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns

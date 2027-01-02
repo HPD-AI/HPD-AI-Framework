@@ -215,6 +215,55 @@ public class CrossFitTests
         Assert.Contains("WithoutCrossFit", error.Message);
     }
 
+    [Fact]
+    public void AChoiceByTheLabels_IsMadeAgainOnlyWhereAPredictionIsReadAfterIt()
+    {
+        int Choices(Func<Chooser, ILearner> pipeline)
+        {
+            var chooser = new Chooser();
+            pipeline(chooser).Fit(Train);
+            return chooser.Fits;
+        }
+
+        // A final model trains on the chosen columns as it would on any: measuring the whole pipeline shows what that is worth.
+        Assert.Equal(1, Choices(c => c | (ILearner)new Memorizer()));
+        Assert.Equal(1, Choices(c => c | (ILearner)new Recorder("Key")));
+        Assert.Equal(1, Choices(c => c | (ILearner)new Memorizer() | new Recorder("Key")));
+        // Once for the model that is kept, and once for each fold.
+        Assert.Equal(6, Choices(c => c | (ILearner)new Memorizer() | new Recorder("Score")));
+        Assert.Equal(1, Choices(c => c.WithoutCrossFit() | (ILearner)new Memorizer() | new Recorder("Score")));
+        Assert.Equal(1, Choices(c => c | (ILearner)new Memorizer().WithoutCrossFit() | new Recorder("Score")));
+    }
+
+    [Fact]
+    public void WhereAChoiceIsMadeAgain_TheRowsStillLineUp_AndInTimeTheFirstAreLeftOut()
+    {
+        var seen = new Recorder("Score");
+
+        (new Chooser() | (ILearner)new Memorizer().CrossFit(by: SplitBy.Time("Key")) | seen).Fit(Train);
+
+        Assert.Equal(Keys[10..], seen.Read("Key"));
+        Assert.Equal(Labels[10..], seen.Read("Label"));
+        var scores = seen.Read("Score");
+        Assert.DoesNotContain(Enumerable.Range(0, 50), i => scores[i] == Labels[10 + i]);
+    }
+
+    /// <summary>Stands in for a feature selection: it learns from the labels, and its columns differ between models.</summary>
+    private sealed class Chooser : IFoldAware
+    {
+        public int Fits { get; private set; }
+        public bool LearnsFromLabels => true;
+        public bool SameMeaningInEveryFold => false;
+        public IObservable<ProgressEvent> Progress => new ProgressSubject();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
+
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
+        {
+            Fits++;
+            return new Model(new ColumnCopyTransform("Key", "Chosen"), new Nothing(), input.TrainData.Schema);
+        }
+    }
+
     private static float[] Read(IDataHandle data, string column)
     {
         var values = new List<float>();

@@ -68,7 +68,11 @@ public static class PipelineExtensions
     {
         /// <summary>Fits on training data.</summary>
         /// <param name="data">The training data.</param>
-        /// <param name="validation">Rows that are not trained on. A learner may use them to decide when to stop or to calibrate.</param>
+        /// <param name="validation">
+        /// Rows that are not trained on. A learner may use them to decide when to stop or to calibrate. What is then measured
+        /// on these rows, in progress events too, is better than on new rows, by more the fewer they are: measure the
+        /// model on rows that the fit never got.
+        /// </param>
         /// <param name="from">
         /// A model of the same learner to train further, on new data. A learner that cannot do this throws a
         /// <see cref="NotSupportedException"/>. <see cref="PipelineExtensions"/> says what a pipeline does.
@@ -82,7 +86,7 @@ public static class PipelineExtensions
             bool keepReference = true)
         {
             var model = learner.Fit(new LearnerInput(data, validation, from), ct);
-            return keepReference ? model.WithReference(data, ct) : model;
+            return keepReference ? model.WithReference(data, ct, validation) : model;
         }
 
         /// <summary>Fits in the background, on the thread pool.</summary>

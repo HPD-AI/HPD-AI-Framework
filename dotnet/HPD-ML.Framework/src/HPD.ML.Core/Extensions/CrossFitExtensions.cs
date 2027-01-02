@@ -30,8 +30,17 @@ using HPD.ML.Abstractions;
 /// <para>Validation data is not cut into folds: it goes through the model trained on all training rows, and every fold
 /// model may use it to decide when to stop. A model given to continue from is treated as before: its earlier steps are
 /// applied, not fitted again, so continue on rows that they have not seen.</para>
-/// <para>Steps before the cross-fitted one are fitted once, on all training rows. One of them that learns from the labels,
-/// such as a feature selection, has therefore seen the rows that a fold holds out.</para>
+/// <para>Steps before the cross-fitted one are fitted once, on all training rows. One of them that learns from the labels
+/// and is not cross-fitted, such as a feature selection, would then have seen the rows that a fold holds out. So each fold
+/// repeats every step from that one through the cross-fitted one, and only the columns that the latter gives are taken
+/// from the folds. The steps that are kept are those fitted on all rows. Between such a step and the cross-fitted one,
+/// no step may change the number of rows. This costs nothing where no later learner reads a prediction: a selection
+/// followed by a final model is fitted once, and cross-validation of the whole pipeline measures it honestly.</para>
+/// <para><c>WithoutCrossFit</c> on the selecting step turns the repeating off. A learner of your own is treated so if it
+/// answers <see cref="ILearner.LearnsFromLabels"/> with true and <see cref="IFoldAware.SameMeaningInEveryFold"/> with
+/// false. If a later learner reads values of that step itself that are predictions, nothing can make them honest.</para>
+/// <para>A transform that you fitted yourself and put into the pipeline, and a model given to continue from, are only
+/// applied. Nothing records which rows they have seen, so nothing warns if those are among the training rows.</para>
 /// </remarks>
 public static class CrossFitExtensions
 {

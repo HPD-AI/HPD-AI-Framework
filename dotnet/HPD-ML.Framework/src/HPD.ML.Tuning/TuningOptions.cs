@@ -27,6 +27,15 @@ public sealed record TuningOptions
     public SplitBy? SplitBy { get; init; }
 
     /// <summary>
+    /// The part of the rows, such as 0.2, that the search does not see, to say how good its choice really is:
+    /// <see cref="TuningResult.HeldBackScore"/>. The best try is trained on the other rows and measured on these, once;
+    /// the model that is returned is then trained on all rows as usual. It costs that one training, and the search
+    /// chooses from fewer rows. They are split as <see cref="SplitBy"/> says, so in time order they are the latest.
+    /// Default: 0, none.
+    /// </summary>
+    public double HeldBack { get; init; }
+
+    /// <summary>
     /// The same seed gives the same folds and the same tries, unless there is a <see cref="TimeLimit"/>. Learners with
     /// a Seed of their own need theirs too.
     /// </summary>
@@ -44,6 +53,8 @@ public sealed record TuningOptions
             throw new ArgumentException($"MaxTrials is {MaxTrials}, but it must be at least 1.", "options");
         if (TimeLimit <= TimeSpan.Zero)
             throw new ArgumentException($"TimeLimit is {TimeLimit}, but it must be more than 0.", "options");
+        if (!(HeldBack is >= 0 and < 1))
+            throw new ArgumentException($"HeldBack is {HeldBack}, but it must be at least 0 and less than 1.", "options");
         if (Folds < 2)
             throw new ArgumentException($"Folds is {Folds}, but it must be at least 2.", "options");
     }

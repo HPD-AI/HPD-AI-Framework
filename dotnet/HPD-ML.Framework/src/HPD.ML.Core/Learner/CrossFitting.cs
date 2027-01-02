@@ -32,6 +32,27 @@ internal static class CrossFitting
 
     public static ILearner Unwrap(ILearner learner) => learner is CrossFitLearner wrapper ? wrapper.Inner : learner;
 
+    /// <summary>
+    /// A learner as it trains on the rows of one fold, with the settings of its step.
+    /// </summary>
+    public static ILearner ForFold(ILearner step)
+    {
+        var learner = Unwrap(step);
+        var fold = (learner as IFoldAware)?.ForFold() ?? learner;
+        return ReferenceEquals(fold, learner) ? step
+            : step is CrossFitLearner wrapper
+                ? new CrossFitLearner(fold, wrapper.On, wrapper.Folds, wrapper.By, wrapper.Seed, wrapper.AtOnce)
+                : fold;
+    }
+
+    /// <summary>
+    /// Whether a step learns from labels and is still fitted once on all training rows, by default: a selection, whose
+    /// columns differ between models. A step that <c>CrossFit</c> or <c>WithoutCrossFit</c> was said of is as said.
+    /// </summary>
+    public static bool ChoosesForAllRows(ILearner step)
+        => step is not (CrossFitLearner or IFitTransform) && step.LearnsFromLabels
+            && step is IFoldAware { SameMeaningInEveryFold: false };
+
     /// <summary>The learner with the folds of its cross-fitted steps split as the caller splits the rows.</summary>
     public static ILearner SplitAlike(ILearner learner, SplitBy? by)
         => by is not null && learner is PipelineLearner pipeline ? pipeline.SplitAlike(by) : learner;
@@ -86,6 +107,12 @@ internal static class CrossFitting
     private static HashSet<string> Given(DataSchema before, DataSchema after)
         => [.. after.Fields.Where(f => !ReferenceEquals(before.Find(f.Name), f)).Select(f => f.Name)];
 
+    /// <summary>What is cross-fitted when more than the predictor has to be repeated in each fold.</summary>
+    /// <param name="Learner">The steps from the first that chose by the labels through the predictor.</param>
+    /// <param name="Before">The training rows as they go into the predictor.</param>
+    /// <param name="Dropping">The position, from 1 after the first of these steps, of one that changes the number of rows, or 0.</param>
+    public sealed record Repeated(ILearner Learner, IDataHandle Before, int Dropping);
+
     /// <summary>
     /// The training rows with the columns of the step, each row's from a model that was not trained on it. With folds
     /// in the order of time, the rows that no fold tests are left out.
@@ -95,26 +122,40 @@ internal static class CrossFitting
     /// <param name="transform">The transform of that model.</param>
     /// <param name="groups">The columns of the training rows that name groups.</param>
     /// <param name="split">How the caller splits the rows, if the step does not say.</param>
+    /// <param name="repeated">
+    /// If more than the step is repeated in each fold: <paramref name="input"/> then holds the rows that go into the
+    /// first of those steps. Only the columns that the step itself gives are taken from the folds.
+    /// </param>
     public static IDataHandle TrainOutput(
         ILearner step, LearnerInput input, ITransform transform, IReadOnlyList<string> groups, SplitBy? split,
-        string name, CancellationToken ct)
+        string name, CancellationToken ct, Repeated? repeated = null)
     {
         var settings = step as CrossFitLearner;
         var learner = Unwrap(step);
         var data = input.TrainData.ToTable(ct: ct);
-        var expected = transform.GetOutputSchema(data.Schema);
+        var before = repeated?.Before.Schema ?? data.Schema;
+        var expected = transform.GetOutputSchema(before);
         int rows = checked((int)data.RowCount!.Value);
         if (rows == 0)
-            return transform.Apply(data);
+            return transform.Apply(repeated?.Before ?? data);
+        // Of repeated steps the folds give what the predictor gives; the rest is that of the steps fitted on all rows.
+        string[]? given = repeated is null ? null : [.. Given(before, expected)];
+        var taken = given is null ? expected : new DataSchema(given.Select(column => expected[column])) { Level = expected.Level };
 
         InvalidOperationException Failed(string problem, Exception? error = null) => new(
             $"{name} cannot be cross-fitted, which it is because a later step learns from what it predicts: {problem} " +
             "WithoutCrossFit() on the step turns it off, and then later steps train on predictions that are too good.", error);
 
+        if (repeated is { Dropping: > 0 })
+            throw Failed(
+                "a step before it learns from the labels, such as a feature selection, so each fold repeats the steps " +
+                "from there on, but one of them changes the number of rows. Put that step before the one that learns from the labels.");
+
         var by = settings?.By ?? split;
         if (by is null && groups.Count == 1)
             by = SplitBy.Group(groups[0]);
-        if (by is null && groups.Count == 0 && (learner as IFoldAware)?.ClassColumn(data.Schema) is { } classes)
+        if (by is null && groups.Count == 0 && (learner as IFoldAware)?.ClassColumn(before) is { } classes
+            && data.Schema.Find(classes) is not null)
             by = SplitBy.Label(classes);
 
         IReadOnlyList<(TableView Train, TableView Test)> folds;
@@ -135,7 +176,7 @@ internal static class CrossFitting
             throw Failed(error.Message, error);
         }
 
-        var fold = (learner as IFoldAware)?.ForFold() ?? learner;
+        var fold = repeated?.Learner ?? (learner as IFoldAware)?.ForFold() ?? learner;
         var progress = fold.Progress as ProgressSubject;
         int atOnce = progress is null ? 1 : AtOnce(
             folds.Count, Math.Min((fold as IFoldAware)?.MostFoldsAtOnce ?? 1, settings?.AtOnce ?? int.MaxValue),
@@ -155,9 +196,10 @@ internal static class CrossFitting
             try
             {
                 var model = fold.Fit(input with { TrainData = train }, token);
-                var output = model.Transform.Apply(test).ToTable(ct: token);
+                var applied = model.Transform.Apply(test);
+                var output = (given is null ? applied : applied.Select(given)).ToTable(ct: token);
                 // A fold without some class, for example, gives fewer scores.
-                expected.CheckSameColumns(output.Schema);
+                taken.CheckSameColumns(output.Schema);
                 if (output.RowCount != test.RowCount)
                     throw new InvalidOperationException($"its model gave {output.RowCount} rows for {test.RowCount}.");
                 return output;
@@ -185,8 +227,19 @@ internal static class CrossFitting
             foreach (long row in test.Rows)
                 place[row] = next++;
 
-        var all = Table.From(expected, outputs.SelectMany(output => output.Batches(ct: ct)));
-        return new TableView(all, place.Where(p => p >= 0));
+        var all = Table.From(taken, outputs.SelectMany(output => output.Batches(ct: ct)));
+        var ordered = new TableView(all, place.Where(p => p >= 0));
+        if (repeated is null)
+            return ordered;
+
+        var kept = repeated.Before.ToTable(ct: ct);
+        long[] tested = [.. Enumerable.Range(0, rows).Where(row => place[row] >= 0).Select(row => (long)row)];
+        using var mine = all.Gather([.. place.Where(p => p >= 0)]);
+        using var others = kept.Gather(tested);
+        var columns = expected.Fields.Select(f => taken.Find(f.Name) is not null
+            ? mine[taken.IndexOf(f.Name)].Retain()
+            : others[kept.Schema.IndexOf(f.Name)].Retain()).ToArray();
+        return Table.From(expected, [new ColumnBatch(expected, columns, tested.Length)]);
     }
 
     /// <summary>How many folds to train at the same time.</summary>

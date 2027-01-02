@@ -19,7 +19,10 @@ public static class Tuning
     /// random, and from the eleventh on they stay near those that did well. A try that is worse than the best one on
     /// each of its first two folds is stopped there.
     /// </summary>
-    /// <param name="data">The training rows. Keep others apart to see how good the result really is.</param>
+    /// <param name="data">
+    /// The training rows. The score of the best try is too good, as it is the best of many:
+    /// <see cref="TuningOptions.HeldBack"/> says how good the choice really is.
+    /// </param>
     /// <param name="build">
     /// Makes the learner of one try. It asks the <see cref="Trial"/> for each value that may change. Which values it asks
     /// for may depend on those it got before.
@@ -55,6 +58,8 @@ public static class Tuning
         int foldSeed = options.Seed ?? Random.Shared.Next();
         IReadOnlyList<(TableView Train, TableView Test)>? folds = null;
         IReadOnlyList<string> foldGroups = [];
+        Table searched = rows;
+        TableView? held = null;
         var environment = options.Seed is { } seed ? new DefaultExecutionEnvironment(seed: seed) : null;
         var proposer = new TrialProposer(options.Seed);
         int most = options.MaxTrials ?? (options.TimeLimit is null ? UsualTrials : int.MaxValue);
@@ -74,7 +79,15 @@ public static class Tuning
                 var groups = (learner as IHasGroups)?.GroupColumns ?? [];
                 if (folds is null)
                 {
-                    folds = rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
+                    if (options.HeldBack > 0)
+                    {
+                        var split = rows.SplitFor(groups, options.HeldBack, options.SplitBy, foldSeed);
+                        if (split.Test.RowCount == 0)
+                            throw new InvalidOperationException(
+                                $"TuningOptions.HeldBack of {options.HeldBack} leaves no row to hold back.");
+                        (searched, held) = (split.Train.ToTable(ct: ct), split.Test);
+                    }
+                    folds = searched.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
                     foldGroups = groups;
                 }
                 else if (groups.Except(foldGroups).Any())
@@ -83,7 +96,7 @@ public static class Tuning
                         throw new InvalidOperationException(
                             $"A later try has a learner that groups its rows by {string.Join(", ", groups)}, but the folds were " +
                             "made for the first one, which does not. Set TuningOptions.SplitBy to SplitBy.Group of that column.");
-                    rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed); // only to check the groups
+                    searched.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed); // only to check the groups
                 }
             }
             try
@@ -108,8 +121,16 @@ public static class Tuning
         if (best is null)
             throw NothingFinished(tries, options);
 
-        var model = CrossFitting.SplitAlike(best.Learner!, options.SplitBy).Fit(new LearnerInput(rows, Environment: environment), ct).WithReference(rows, ct);
-        return new TuningResult(model, best.Learner, best.Result, [.. tries.OrderBy(t => t.Loss).Select(t => t.Result)]);
+        IModel Train(IDataHandle on)
+            => CrossFitting.SplitAlike(best.Learner!, options.SplitBy).Fit(new LearnerInput(on, Environment: environment), ct);
+
+        double heldScore = held is null ? double.NaN
+            : MetricHelpers.Measure(metrics, Train(searched).Transform.Apply(held), metricName);
+        var model = Train(rows).WithReference(rows, ct);
+        return new TuningResult(model, best.Learner, best.Result, [.. tries.OrderBy(t => t.Loss).Select(t => t.Result)])
+        {
+            HeldBackScore = heldScore
+        };
     }
 
     /// <summary>Does it in the background, on the thread pool.</summary>
