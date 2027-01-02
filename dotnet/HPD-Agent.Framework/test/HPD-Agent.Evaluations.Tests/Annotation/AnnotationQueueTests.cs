@@ -17,7 +17,7 @@ public sealed class AnnotationQueueTests
             "session",
             "thread",
             turnIndex: 2,
-            evaluatorName: "Task Success",
+            evaluatorName: "task-success",
             score: 0.2);
 
         annotationId.Should().NotBeNull();

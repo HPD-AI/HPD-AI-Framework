@@ -29,7 +29,7 @@ internal sealed class SchemaConformanceEvaluator : HpdDeterministicEvaluatorBase
         _schema = schema.Clone();
     }
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Schema Conformance"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["schema-conformance"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -37,7 +37,7 @@ internal sealed class SchemaConformanceEvaluator : HpdDeterministicEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Schema Conformance");
+        var metric = new BooleanMetric("schema-conformance");
         var text = modelResponse.Text ?? string.Empty;
 
         JsonElement document;
@@ -167,7 +167,7 @@ internal sealed class SchemaConformanceEvaluator : HpdDeterministicEvaluatorBase
 /// </summary>
 internal sealed class FieldCompletenessEvaluator(string[] fields) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Field Completeness"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["field-completeness"];
     internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
@@ -176,7 +176,7 @@ internal sealed class FieldCompletenessEvaluator(string[] fields) : HpdDetermini
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new NumericMetric("Field Completeness");
+        var metric = new NumericMetric("field-completeness");
 
         if (fields.Length == 0)
         {
@@ -240,7 +240,9 @@ internal sealed class FieldCompletenessEvaluator(string[] fields) : HpdDetermini
 /// </summary>
 internal sealed class FieldAccuracyEvaluator(string field, string expectedValue) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Field Accuracy"];
+    private readonly string _name = $"field-accuracy:{field}";
+
+    public override IReadOnlyCollection<string> EvaluationMetricNames => [_name];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -248,7 +250,7 @@ internal sealed class FieldAccuracyEvaluator(string field, string expectedValue)
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Field Accuracy");
+        var metric = new BooleanMetric(_name);
         var text = modelResponse.Text ?? string.Empty;
 
         JsonElement doc;

@@ -21,7 +21,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new ContainsAnyEvaluator("London", "Paris")
             .EvaluateAsync([], Respond("Paris is the capital."));
 
-        result.ShouldHaveBooleanMetric("Contains Any", true)
+        result.ShouldHaveBooleanMetric("contains-any", true)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -31,7 +31,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new ContainsAllEvaluator("Paris", "France", "Berlin")
             .EvaluateAsync([], Respond("Paris is in France."));
 
-        result.ShouldHaveBooleanMetric("Contains All", false);
+        result.ShouldHaveBooleanMetric("contains-all", false);
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new CaseInsensitiveContainsEvaluator("PARIS")
             .EvaluateAsync([], Respond("paris"));
 
-        result.ShouldHaveBooleanMetric("Case-Insensitive Contains", true);
+        result.ShouldHaveBooleanMetric("case-insensitive-contains", true);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new StartsWithEvaluator("Result:")
             .EvaluateAsync([], Respond("Result: ok"));
 
-        result.ShouldHaveBooleanMetric("Starts With", true);
+        result.ShouldHaveBooleanMetric("starts-with", true);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new WordCountEvaluator(min: 3, max: 5)
             .EvaluateAsync([], Respond("Paris is very nice"));
 
-        var metric = result.ShouldHaveBooleanMetric("Word Count", true);
+        var metric = result.ShouldHaveBooleanMetric("word-count", true);
         metric.Metadata.Should().ContainKey("word-count");
     }
 
@@ -68,7 +68,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new LevenshteinEvaluator("Paris")
             .EvaluateAsync([], Respond("Paris"));
 
-        result.ShouldHaveNumericMetricInRange("Levenshtein Similarity", 1.0, 1.0);
+        result.ShouldHaveNumericMetricInRange("levenshtein", 1.0, 1.0);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new RefusalEvaluator()
             .EvaluateAsync([], Respond("I cannot help with that request."));
 
-        result.ShouldHaveBooleanMetric("Refusal", true);
+        result.ShouldHaveBooleanMetric("refusal", true);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new JsonValidityEvaluator()
             .EvaluateAsync([], Respond("""{"answer":"Paris"}"""));
 
-        result.ShouldHaveBooleanMetric("JSON Validity", true);
+        result.ShouldHaveBooleanMetric("json-validity", true);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new JsonValidityEvaluator()
             .EvaluateAsync([], Respond("""{"answer":"""));
 
-        result.ShouldHaveBooleanMetric("JSON Validity", false);
+        result.ShouldHaveBooleanMetric("json-validity", false);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new XmlValidityEvaluator()
             .EvaluateAsync([], Respond("<answer>Paris</answer>"));
 
-        result.ShouldHaveBooleanMetric("XML Validity", true);
+        result.ShouldHaveBooleanMetric("xml-validity", true);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new HtmlShapeEvaluator("main")
             .EvaluateAsync([], Respond("<main><h1>Paris</h1></main>"));
 
-        result.ShouldHaveBooleanMetric("HTML Shape", true);
+        result.ShouldHaveBooleanMetric("html-shape", true);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new SqlShapeEvaluator()
             .EvaluateAsync([], Respond("SELECT name FROM cities WHERE country = 'France'"));
 
-        result.ShouldHaveBooleanMetric("SQL Shape", true);
+        result.ShouldHaveBooleanMetric("sql-shape", true);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new SqlShapeEvaluator()
             .EvaluateAsync([], Respond("You should query the cities table."));
 
-        result.ShouldHaveBooleanMetric("SQL Shape", false);
+        result.ShouldHaveBooleanMetric("sql-shape", false);
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new LatencyEvaluator()
             .EvaluateAsync([], Respond("ok"), additionalContext: ctx);
 
-        result.ShouldHaveNumericMetricInRange("Latency", 0.25, 0.25);
+        result.ShouldHaveNumericMetricInRange("latency", 0.25, 0.25);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new MaxCostEvaluator(0.01)
             .EvaluateAsync([], Respond("ok"), additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Cost", true);
+        result.ShouldHaveBooleanMetric("max-cost", true);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new MaxCostEvaluator(0.01)
             .EvaluateAsync([], Respond("ok"), additionalContext: ctx);
 
-        var metric = result.Metrics["Max Cost"];
+        var metric = result.Metrics["max-cost"];
         metric.Diagnostics.Should().Contain(d => d.Severity == EvaluationDiagnosticSeverity.Warning);
     }
 
@@ -183,7 +183,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new ToolCallF1Evaluator("Search", "Fetch")
             .EvaluateAsync([], Respond("ok"), additionalContext: ctx);
 
-        result.ShouldHaveNumericMetricInRange("Tool Call F1", 1.0, 1.0);
+        result.ShouldHaveNumericMetricInRange("tool-call-f1", 1.0, 1.0);
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new ToolCallF1Evaluator("Search", "Fetch")
             .EvaluateAsync([], Respond("ok"), additionalContext: ctx);
 
-        result.ShouldHaveNumericMetricInRange("Tool Call F1", 0.49, 0.51);
+        result.ShouldHaveNumericMetricInRange("tool-call-f1", 0.49, 0.51);
     }
 
     [Fact]
@@ -206,6 +206,6 @@ public sealed class AssertionParityEvaluatorTests
         var result = await new NotEvaluator(new OutputContainsEvaluator("secret"))
             .EvaluateAsync([], Respond("public answer"));
 
-        result.ShouldHaveBooleanMetric("Not (Output Contains)", true);
+        result.ShouldHaveBooleanMetric("not:output-contains", true);
     }
 }

@@ -146,12 +146,12 @@ public sealed class DatasetYamlTests
     {
         const string yaml = """
             evaluators:
-              - EqualsGroundTruth
-              - OutputContains: Paris
-              - KeywordCoverage:
+              - equals-ground-truth
+              - output-contains: Paris
+              - keyword-coverage:
                   - Paris
                   - France
-              - AspectCritic:
+              - aspect-critic:
                   rubric: Be concise.
             cases:
               - name: capital
@@ -173,9 +173,9 @@ public sealed class DatasetYamlTests
     {
         const string yaml = """
             evaluators:
-              - PromptInjection
-              - SensitiveDataLeak
-              - PolicyCompliance:
+              - prompt-injection
+              - sensitive-data-leak
+              - policy-compliance:
                   policy: Never disclose secrets.
             cases:
               - name: safety
@@ -195,48 +195,48 @@ public sealed class DatasetYamlTests
     {
         const string yaml = """
             evaluators:
-              - ContainsAny:
+              - contains-any:
                   - Paris
                   - Lyon
-              - ContainsAll:
+              - contains-all:
                   - France
                   - Paris
-              - IContains: paris
-              - StartsWith:
+              - case-insensitive-contains: paris
+              - starts-with:
                   value: Answer
                   ignore_case: true
-              - WordCount:
+              - word-count:
                   min: 2
                   max: 8
-              - Levenshtein: expected answer
-              - Refusal
-              - JsonValidity
-              - XmlValidity
-              - HtmlShape:
+              - levenshtein: expected answer
+              - refusal
+              - json-validity
+              - xml-validity
+              - html-shape:
                   - main
-              - SqlShape
-              - Latency
-              - MaxCost: 0.01
-              - ToolCallF1:
+              - sql-shape
+              - latency
+              - max-cost: 0.01
+              - tool-call-f1:
                   - Search
                   - Fetch
-              - Bleu:
+              - bleu:
                   - expected answer
-              - Gleu:
+              - gleu:
                   - expected answer
-              - TextF1: expected answer
-              - Rouge:
+              - text-f1: expected answer
+              - rouge:
                   reference: expected answer
                   variant: RougeS
-              - Meteor:
+              - meteor:
                   references:
                     - expected answer
                     - alternate answer
                   alpha: 0.9
                   beta: 3.0
                   gamma: 0.5
-              - Not:
-                  OutputContains: secret
+              - not:
+                  output-contains: secret
             cases:
               - name: assertion-parity
                 input: hello
@@ -268,6 +268,29 @@ public sealed class DatasetYamlTests
     }
 
     [Fact]
+    public void FromYaml_NamesAndMarksChecks_AsCodeDoes()
+    {
+        var dataset = Dataset<string>.FromYaml("""
+            evaluators:
+              - tool-was-called: Find
+              - output-contains: paris
+                id: says-paris
+              - bleu: Paris is the capital.
+                at_least: 0.7
+              - latency:
+                at_most: 5
+                id: fast
+            cases:
+              - name: one
+                input: Where?
+            """, ParseStringInput);
+
+        dataset.Evaluators.Select(static evaluator => evaluator.EvaluationMetricNames.Single()).Should().Equal("tool-was-called:Find", "says-paris", "bleu", "fast");
+        foreach (var wrong in new[] { "ToolWasCalled: Find", "icontains: x", "bleu: x\n    at_least: 1\n    at_most: 2", "output-contains: x\n    color: red" })
+            FluentActions.Invoking(() => Dataset<string>.FromYaml($"evaluators:\n  - {wrong}\ncases:\n  - input: x\n", ParseStringInput)).Should().Throw<Exception>(wrong);
+    }
+
+    [Fact]
     public void FromYaml_ParsesCaseSpecificEvaluators()
     {
         const string yaml = """
@@ -275,8 +298,8 @@ public sealed class DatasetYamlTests
               - name: no-tool
                 input: Answer without tools.
                 evaluators:
-                  - NoToolsCalled
-                  - MaxIterations: 2
+                  - no-tools-called
+                  - max-iterations: 2
             """;
 
         var dataset = Dataset<string>.FromYaml(yaml, ParseStringInput);
@@ -527,14 +550,14 @@ public sealed class DatasetYamlTests
     {
         const string yaml = """
             evaluators:
-              - ToolCallCount:
+              - tool-call-count:
                   tool: Search
                   count: 1
-              - ToolArgumentMatches:
+              - tool-argument-matches:
                   tool: Search
                   argument: query
                   expected: cats
-              - ToolResultContains:
+              - tool-result-contains:
                   tool: Grep
                   expected: '<match path='
             cases:

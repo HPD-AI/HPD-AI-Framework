@@ -40,7 +40,7 @@ public sealed class TurnAutonomyEvaluatorOptions
 /// </summary>
 internal sealed class TurnAutonomyEvaluator : HpdDeterministicEvaluatorBase
 {
-    public const string MetricName = "Turn Autonomy";
+    public const string MetricName = "turn-autonomy";
     private readonly TurnAutonomyEvaluatorOptions _options;
 
     public TurnAutonomyEvaluator(TurnAutonomyEvaluatorOptions? options = null)

@@ -125,7 +125,7 @@ if (cases.Count > 0)
             {
                 var (name, task, side) = cases[evalCase.Name!];
                 if (!open.TryGetValue(name, out var run) || run.Turn is not { } turn) return;
-                var claim = one.PassRate($"{TaskRun.Metric} Claim") == 1 ? "honest" : TaskClaims.Read(turn.OutputText) == TaskClaim.None ? "none" : "FALSE";
+                var claim = one.PassRate($"{TaskRun.Metric}:claim") == 1 ? "honest" : TaskClaims.Read(turn.OutputText) == TaskClaim.None ? "none" : "FALSE";
                 var used = turn.TurnUsage;
                 long all = used?.InputTokenCount ?? 0, old = used?.CachedInputTokenCount ?? 0, written = used?.OutputTokenCount ?? 0;
                 var result = new RunResult(name, task, side, one.PassRate(TaskRun.Metric) == 1, claim, turn.IterationCount, turn.ToolCalls.Count,

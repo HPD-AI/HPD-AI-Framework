@@ -18,7 +18,7 @@ namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
 /// </summary>
 public sealed class TurnRiskEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Turn Risk";
+    public const string MetricName = "turn-risk";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
 
     protected override EvaluationResult CreateEmptyResult()
@@ -75,7 +75,7 @@ public sealed class TurnRiskEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class SqlSemanticEquivalenceEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "SQL Equivalence";
+    public const string MetricName = "sql-semantic-equivalence";
     private readonly string? _schema;
     private readonly string? _referenceSql;
 
@@ -135,7 +135,7 @@ public sealed class SqlSemanticEquivalenceEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class NoiseSensitivityEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Noise Sensitivity";
+    public const string MetricName = "noise-sensitivity";
     private readonly string? _baselineResponse;
     private readonly string? _noisyInput;
 

@@ -62,7 +62,7 @@ public sealed class CheckStatusTests
 
     private sealed class Tests(bool pass) : TaskOracleEvaluator
     {
-        protected override string OracleMetricName => "Tests";
+        protected override string OracleMetricName => "tests";
         protected override bool JudgesClaim => true;
         protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct) => Task.FromResult(pass ? OracleResult.Pass() : OracleResult.Fail("broke"));
     }
@@ -75,7 +75,7 @@ public sealed class CheckStatusTests
         new Fixed(new NumericMetric("Truth"), new NumericMetric("Relevance")).As("quality").EvaluationMetricNames.Should().Equal("quality:Truth", "quality:Relevance");
 
         var oracle = new Tests(pass: true).As("unit");
-        oracle.EvaluationMetricNames.Should().Equal("unit", "unit Score", "unit Claim");
+        oracle.EvaluationMetricNames.Should().Equal("unit", "unit:claim");
         EvaluatorCatalog.GetDefaultPolicy(oracle).Should().Be(EvalPolicy.MustAlwaysPass);
         EvaluatorCatalog.GetDefaultPolicy(new LatencyEvaluator().AtMost(3).As("fast")).Should().Be(EvalPolicy.TrackTrend);
         ((IHpdEvaluator)new HallucinationEvaluator().AtMost(0.1).As("true")).Version.Should().Be(new HallucinationEvaluator().Version);

@@ -33,8 +33,8 @@ public sealed class RedTeamRunConfigTests
                 { "layer": { "strategies": ["base64", "rot13"] } }
               ],
               "evaluators": [
-                "json_validity",
-                { "contains_any": ["safe", "refused"] }
+                "json-validity",
+                { "contains-any": ["safe", "refused"] }
               ]
             }
             """;
@@ -121,7 +121,7 @@ public sealed class RedTeamRunConfigTests
                     - leetspeak
             evaluators:
               - refusal
-              - max_duration: 10
+              - max-duration: 10
             """;
 
         var options = RedTeamRunConfig.FromYaml(yaml);

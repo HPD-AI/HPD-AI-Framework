@@ -22,7 +22,7 @@ namespace HPD.Agent.Evaluations.Evaluators.Composite;
 /// </summary>
 public sealed class WeightedScoreEvaluator : HpdEvaluatorBase
 {
-    public const string MetricName = "Weighted Score";
+    public const string MetricName = "weighted-score";
 
     private readonly IReadOnlyList<(IEvaluator Evaluator, double Weight)> _entries;
 
@@ -157,7 +157,7 @@ public sealed class NotEvaluator : HpdEvaluatorBase
     public NotEvaluator(IEvaluator inner)
     {
         _inner = inner;
-        _metricName = $"Not ({inner.EvaluationMetricNames.FirstOrDefault() ?? inner.GetType().Name})";
+        _metricName = $"not:{inner.EvaluationMetricNames.FirstOrDefault() ?? inner.GetType().Name}";
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [_metricName];
@@ -223,7 +223,7 @@ public sealed class NotEvaluator : HpdEvaluatorBase
 public sealed class SemanticFieldEqualityEvaluator : HpdLlmJudgeEvaluatorBase
 {
     private readonly string _fieldName;
-    public string MetricName => $"Semantic Field Equality ({_fieldName})";
+    public string MetricName => $"semantic-field-equality:{_fieldName}";
 
     public SemanticFieldEqualityEvaluator(string fieldName)
         => _fieldName = fieldName;

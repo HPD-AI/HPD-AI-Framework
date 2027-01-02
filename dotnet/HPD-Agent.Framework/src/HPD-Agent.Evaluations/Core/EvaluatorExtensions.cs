@@ -75,21 +75,26 @@ internal sealed class AdjustedEvaluator(IEvaluator inner, string? name, PassMark
         if (_names is null)
             return result;
 
+        return Rename(result, old => _names.GetValueOrDefault(old) ?? $"{name}:{old}");
+    }
+
+    internal static EvaluationResult Rename(EvaluationResult result, Func<string, string> rename)
+    {
         var renamed = new EvaluationResult();
         foreach (var (old, metric) in result.Metrics)
         {
-            metric.Name = _names.GetValueOrDefault(old) ?? $"{name}:{old}";
+            metric.Name = rename(old);
             renamed.Metrics[metric.Name] = metric;
         }
 
         return renamed;
     }
 
-    /// <summary>The first takes the name, and those named after it stay so: "Tests" and "Tests Claim" become "unit" and "unit Claim".</summary>
+    /// <summary>The first takes the name, and those named after it stay so: "tests" and "tests:claim" become "unit" and "unit:claim".</summary>
     private static Dictionary<string, string> Renamed(IReadOnlyCollection<string> names, string name)
     {
         var first = names.FirstOrDefault();
-        var family = first is not null && names.All(other => other == first || other.StartsWith(first + " ", StringComparison.Ordinal));
+        var family = first is not null && names.All(other => other == first || other.StartsWith(first + ":", StringComparison.Ordinal));
         return names.ToDictionary(static old => old, old => family ? name + old[first!.Length..] : $"{name}:{old}", StringComparer.Ordinal);
     }
 }

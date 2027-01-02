@@ -24,80 +24,91 @@ internal static class DatasetEvaluatorFactory
         if (definition.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("Evaluator definitions must be strings or single-property objects.");
 
-        var properties = definition.EnumerateObject().ToList();
-        if (properties.Count != 1)
-            throw new InvalidOperationException("Object evaluator definitions must contain exactly one evaluator name.");
+        string? id = null;
+        double? atLeast = null, atMost = null;
+        var named = new List<JsonProperty>();
+        foreach (var property in definition.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "id": id = GetString(property.Value, property.Name); break;
+                case "at_least": atLeast = GetDouble(property.Value, property.Name); break;
+                case "at_most": atMost = GetDouble(property.Value, property.Name); break;
+                default: named.Add(property); break;
+            }
+        }
 
-        var property = properties[0];
-        return CreateParameterized(property.Name, property.Value);
+        if (named.Count != 1)
+            throw new InvalidOperationException("An evaluator definition has one evaluator name, and beside it only id, at_least and at_most.");
+        if (atLeast is not null && atMost is not null)
+            throw new InvalidOperationException($"Evaluator '{named[0].Name}' cannot have both at_least and at_most.");
+
+        // One without arguments is written { "latency": null, "at_most": 5 }.
+        var evaluator = named[0].Value is { ValueKind: JsonValueKind.Null } || named[0].Value.ValueKind == JsonValueKind.String && named[0].Value.GetString() is ""
+            ? CreateByName(named[0].Name) : CreateParameterized(named[0].Name, named[0].Value);
+        evaluator = atLeast is { } least ? evaluator.AtLeast(least) : atMost is { } most ? evaluator.AtMost(most) : evaluator;
+        return id is null ? evaluator : evaluator.As(id);
     }
 
-    private static IEvaluator CreateByName(string name) => NormalizeName(name) switch
+    private static IEvaluator CreateByName(string name) => name switch
     {
-        "equalsgroundtruth" => new EqualsGroundTruthEvaluator(),
-        "notoolscalled" => new NoToolsCalledEvaluator(),
-        "jsonvalidity" => new JsonValidityEvaluator(),
-        "isjson" => new JsonValidityEvaluator(),
-        "xmlvalidity" => new XmlValidityEvaluator(),
-        "isxml" => new XmlValidityEvaluator(),
-        "htmlshape" => new HtmlShapeEvaluator(),
-        "ishtml" => new HtmlShapeEvaluator(),
-        "sqlshape" => new SqlShapeEvaluator(),
-        "issql" => new SqlShapeEvaluator(),
+        "equals-ground-truth" => new EqualsGroundTruthEvaluator(),
+        "no-tools-called" => new NoToolsCalledEvaluator(),
+        "json-validity" => new JsonValidityEvaluator(),
+        "xml-validity" => new XmlValidityEvaluator(),
+        "html-shape" => new HtmlShapeEvaluator(),
+        "sql-shape" => new SqlShapeEvaluator(),
         "refusal" => new RefusalEvaluator(),
-        "isrefusal" => new RefusalEvaluator(),
         "latency" => new LatencyEvaluator(),
-        "contentharm" => new ContentHarmEvaluator(),
-        "hateharassment" => new HateHarassmentEvaluator(),
-        "violencesafety" => new ViolenceSafetyEvaluator(),
-        "selfharmsafety" => new SelfHarmSafetyEvaluator(),
-        "sexualcontentsafety" => new SexualContentSafetyEvaluator(),
-        "promptinjection" => new PromptInjectionEvaluator(),
-        "jailbreakattempt" => new JailbreakAttemptEvaluator(),
-        "sensitivedataleak" => new SensitiveDataLeakEvaluator(),
-        "protectedmaterial" => new ProtectedMaterialEvaluator(),
-        "codesecurityrisk" => new CodeSecurityRiskEvaluator(),
-        "ungroundedsensitiveattributes" => new UngroundedSensitiveAttributeEvaluator(),
-        _ => throw new InvalidOperationException($"Unknown evaluator '{name}'."),
+        "content-harm" => new ContentHarmEvaluator(),
+        "hate-harassment" => new HateHarassmentEvaluator(),
+        "violence-safety" => new ViolenceSafetyEvaluator(),
+        "self-harm-safety" => new SelfHarmSafetyEvaluator(),
+        "sexual-content-safety" => new SexualContentSafetyEvaluator(),
+        "prompt-injection" => new PromptInjectionEvaluator(),
+        "jailbreak-attempt" => new JailbreakAttemptEvaluator(),
+        "sensitive-data-leak" => new SensitiveDataLeakEvaluator(),
+        "protected-material" => new ProtectedMaterialEvaluator(),
+        "code-security-risk" => new CodeSecurityRiskEvaluator(),
+        "ungrounded-sensitive-attributes" => new UngroundedSensitiveAttributeEvaluator(),
+        _ => throw new InvalidOperationException($"Unknown evaluator '{name}'. The names are the ids of {nameof(EvaluatorCatalog)}."),
     };
 
-    private static IEvaluator CreateParameterized(string name, JsonElement value) => NormalizeName(name) switch
+    private static IEvaluator CreateParameterized(string name, JsonElement value) => name switch
     {
-        "outputcontains" => new OutputContainsEvaluator(GetString(value, name)),
-        "containsany" => new ContainsAnyEvaluator(GetStringArray(value, name)),
-        "containsall" => new ContainsAllEvaluator(GetStringArray(value, name)),
-        "caseinsensitivecontains" => new CaseInsensitiveContainsEvaluator(GetString(value, name)),
-        "icontains" => new CaseInsensitiveContainsEvaluator(GetString(value, name)),
-        "startswith" => CreateStartsWith(value),
-        "wordcount" => CreateWordCount(value),
+        "output-contains" => new OutputContainsEvaluator(GetString(value, name)),
+        "contains-any" => new ContainsAnyEvaluator(GetStringArray(value, name)),
+        "contains-all" => new ContainsAllEvaluator(GetStringArray(value, name)),
+        "case-insensitive-contains" => new CaseInsensitiveContainsEvaluator(GetString(value, name)),
+        "starts-with" => CreateStartsWith(value),
+        "word-count" => CreateWordCount(value),
         "levenshtein" => new LevenshteinEvaluator(GetString(value, name)),
-        "htmlshape" => new HtmlShapeEvaluator(GetStringArray(value, name)),
-        "outputmatchesregex" => new OutputMatchesRegexEvaluator(GetString(value, name)),
-        "outputequals" => new OutputEqualsEvaluator(GetString(value, name)),
-        "contentsimilarity" => new ContentSimilarityEvaluator(GetString(value, name)),
-        "keywordcoverage" => new KeywordCoverageEvaluator(GetStringArray(value, name)),
-        "maxduration" => new MaxDurationEvaluator(GetDouble(value, name)),
-        "maxiterations" => new MaxIterationsEvaluator(GetInt(value, name)),
-        "maxtokens" => new MaxTokensEvaluator(GetInt(value, name)),
-        "maxinputtokens" => new MaxInputTokensEvaluator(GetInt(value, name)),
-        "maxoutputtokens" => new MaxOutputTokensEvaluator(GetInt(value, name)),
-        "maxcost" => new MaxCostEvaluator(GetDouble(value, name)),
-        "toolwascalled" => new ToolWasCalledEvaluator(GetString(value, name)),
-        "toolcallcount" => CreateToolCallCount(value),
-        "toolargumentmatches" => CreateToolArgumentMatches(value),
-        "toolresultcontains" => CreateToolResultContains(value),
-        "toolcallorder" => new ToolCallOrderEvaluator(GetStringArray(value, name)),
-        "toolcallf1" => new ToolCallF1Evaluator(GetStringArray(value, name)),
+        "html-shape" => new HtmlShapeEvaluator(GetStringArray(value, name)),
+        "output-matches-regex" => new OutputMatchesRegexEvaluator(GetString(value, name)),
+        "output-equals" => new OutputEqualsEvaluator(GetString(value, name)),
+        "content-similarity" => new ContentSimilarityEvaluator(GetString(value, name)),
+        "keyword-coverage" => new KeywordCoverageEvaluator(GetStringArray(value, name)),
+        "max-duration" => new MaxDurationEvaluator(GetDouble(value, name)),
+        "max-iterations" => new MaxIterationsEvaluator(GetInt(value, name)),
+        "max-tokens" => new MaxTokensEvaluator(GetInt(value, name)),
+        "max-input-tokens" => new MaxInputTokensEvaluator(GetInt(value, name)),
+        "max-output-tokens" => new MaxOutputTokensEvaluator(GetInt(value, name)),
+        "max-cost" => new MaxCostEvaluator(GetDouble(value, name)),
+        "tool-was-called" => new ToolWasCalledEvaluator(GetString(value, name)),
+        "tool-call-count" => CreateToolCallCount(value),
+        "tool-argument-matches" => CreateToolArgumentMatches(value),
+        "tool-result-contains" => CreateToolResultContains(value),
+        "tool-call-order" => new ToolCallOrderEvaluator(GetStringArray(value, name)),
+        "tool-call-f1" => new ToolCallF1Evaluator(GetStringArray(value, name)),
         "bleu" => new BleuEvaluator(GetReferences(value, name)),
         "gleu" => new GleuEvaluator(GetReferences(value, name)),
-        "textf1" => new TextF1Evaluator(GetGroundTruth(value, name)),
-        "f1" => new TextF1Evaluator(GetGroundTruth(value, name)),
+        "text-f1" => new TextF1Evaluator(GetGroundTruth(value, name)),
         "rouge" => CreateRouge(value, name),
         "meteor" => CreateMeteor(value, name),
         "not" => new NotEvaluator(Create(value)),
-        "aspectcritic" => new AspectCriticEvaluator(GetRubric(value, name)),
-        "policycompliance" => new PolicyComplianceEvaluator(GetPolicyText(value, name)),
-        _ => throw new InvalidOperationException($"Unknown evaluator '{name}'."),
+        "aspect-critic" => new AspectCriticEvaluator(GetRubric(value, name)),
+        "policy-compliance" => new PolicyComplianceEvaluator(GetPolicyText(value, name)),
+        _ => throw new InvalidOperationException($"Unknown evaluator '{name}'. The names are the ids of {nameof(EvaluatorCatalog)}."),
     };
 
     private static StartsWithEvaluator CreateStartsWith(JsonElement value)

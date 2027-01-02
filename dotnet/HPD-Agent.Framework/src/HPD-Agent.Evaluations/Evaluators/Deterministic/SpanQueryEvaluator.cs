@@ -13,7 +13,7 @@ namespace HPD.Agent.Evaluations.Evaluators.Deterministic;
 /// </summary>
 internal sealed class HasMatchingSpanEvaluator(SpanQuery query) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Has Matching Span"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["has-matching-span"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -21,7 +21,7 @@ internal sealed class HasMatchingSpanEvaluator(SpanQuery query) : HpdDeterminist
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Has Matching Span");
+        var metric = new BooleanMetric("has-matching-span");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)

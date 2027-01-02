@@ -1,11 +1,11 @@
 {
-  "TypeCount": 166,
-  "MethodCount": 457,
-  "ConstructorCount": 122,
-  "PropertyCount": 533,
-  "FieldCount": 93,
+  "TypeCount": 168,
+  "MethodCount": 461,
+  "ConstructorCount": 121,
+  "PropertyCount": 541,
+  "FieldCount": 99,
   "EventCount": 0,
-  "Fingerprint": "708a250f8c8ae52c1e22e3cfcdc3d873c6284bfbfde7ccc335eca4687423e929",
+  "Fingerprint": "96026ec739f9de925b7ab2364d31a7b2bf64e234c6812af6312f179099e2e087",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -133,8 +133,8 @@
       ],
       "Methods": [],
       "Properties": [
+        "System.String[]System.Boolean QueueFailed { get; init; }",
         "System.String[]System.Int32 MaxQueueSize { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Double\u003E? AutoQueueBelowScore { get; init; }",
         "System.String[]System.TimeSpan LockTimeout { get; init; }"
       ],
       "Fields": [],
@@ -743,6 +743,29 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Evaluations.CheckStatus",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Evaluations.CheckStatus Error = 1",
+        "System.String[]const HPD.Agent.Evaluations.CheckStatus Failed = 2",
+        "System.String[]const HPD.Agent.Evaluations.CheckStatus Measured = 4",
+        "System.String[]const HPD.Agent.Evaluations.CheckStatus NotApplicable = 0",
+        "System.String[]const HPD.Agent.Evaluations.CheckStatus Passed = 3"
+      ],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Evaluations.Contexts.ConversationHistoryContext",
       "Attributes": [],
       "BaseType": "Microsoft.Extensions.AI.Evaluation.EvaluationContext",
@@ -1000,6 +1023,20 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Evaluations.EvaluationStatusExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.Evaluations.CheckStatus GetStatus(System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationMetric metric)",
+        "System.String[]System.String[]static System.Nullable\u003CSystem.Boolean\u003E? GetVerdict(System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationResult result)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Evaluations.EvaluatorCatalog",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -1041,6 +1078,21 @@
         "System.String[]System.String Kind { get; init; }",
         "System.String[]System.String Name { get; init; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.EvaluatorExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static Microsoft.Extensions.AI.Evaluation.IEvaluator As(System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]System.String name)",
+        "System.String[]System.String[]static Microsoft.Extensions.AI.Evaluation.IEvaluator AtLeast(System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]System.Double limit)",
+        "System.String[]System.String[]static Microsoft.Extensions.AI.Evaluation.IEvaluator AtMost(System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]System.Double limit)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
@@ -1106,6 +1158,7 @@
         "System.String[]System.String[]override System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationResult\u003E EvaluateAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatResponse modelResponse,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationContext\u003E? additionalContext = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
+        "System.String[]System.Boolean NeedsJudge { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [],
@@ -1131,26 +1184,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Evaluators.Composite.ThresholdGate",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Evaluations.Evaluators.HpdEvaluatorBase",
-      "Interfaces": [
-        "HPD.Agent.Evaluations.Evaluators.IHpdEvaluator",
-        "Microsoft.Extensions.AI.Evaluation.IEvaluator"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator inner,System.String[]System.Double threshold)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]override System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationResult\u003E EvaluateAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatResponse modelResponse,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationContext\u003E? additionalContext = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Evaluations.Evaluators.Composite.WeightedScoreEvaluator",
       "Attributes": [],
       "BaseType": "HPD.Agent.Evaluations.Evaluators.HpdEvaluatorBase",
@@ -1168,7 +1201,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Weighted Score\u0022"
+        "System.String[]const System.String MetricName = \u0022weighted-score\u0022"
       ],
       "Events": []
     },
@@ -1220,7 +1253,10 @@
       "Methods": [
         "System.String[]System.String[]override System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationResult\u003E EvaluateAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatResponse modelResponse,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationContext\u003E? additionalContext = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
-      "Properties": [],
+      "Properties": [
+        "System.String[]HPD.Agent.Evaluations.EvalPolicy DefaultPolicy { get; }",
+        "System.String[]System.Boolean NeedsJudge { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -1237,6 +1273,8 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationResult\u003E EvaluateAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatResponse modelResponse,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationContext\u003E? additionalContext = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.Evaluations.EvalPolicy DefaultPolicy { get; }",
+        "System.String[]System.Boolean NeedsJudge { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }",
         "System.String[]System.String Version { get; }"
       ],
@@ -1285,6 +1323,8 @@
       "Constructors": [],
       "Methods": [],
       "Properties": [
+        "System.String[]HPD.Agent.Evaluations.EvalPolicy DefaultPolicy { get; }",
+        "System.String[]System.Boolean NeedsJudge { get; }",
         "System.String[]System.String Version { get; }"
       ],
       "Fields": [],
@@ -1306,7 +1346,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Answer Similarity\u0022"
+        "System.String[]const System.String MetricName = \u0022answer-similarity\u0022"
       ],
       "Events": []
     },
@@ -1326,7 +1366,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Aspect Critic\u0022"
+        "System.String[]const System.String MetricName = \u0022aspect-critic\u0022"
       ],
       "Events": []
     },
@@ -1343,10 +1383,11 @@
       ],
       "Methods": [],
       "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
+        "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }",
+        "System.String[]System.String Version { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Context Precision\u0022"
+        "System.String[]const System.String MetricName = \u0022context-precision\u0022"
       ],
       "Events": []
     },
@@ -1366,7 +1407,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Context Recall\u0022"
+        "System.String[]const System.String MetricName = \u0022context-recall\u0022"
       ],
       "Events": []
     },
@@ -1386,7 +1427,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Context Relevance\u0022"
+        "System.String[]const System.String MetricName = \u0022context-relevance\u0022"
       ],
       "Events": []
     },
@@ -1406,7 +1447,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Conversation Coherence\u0022"
+        "System.String[]const System.String MetricName = \u0022conversation-coherence\u0022"
       ],
       "Events": []
     },
@@ -1426,7 +1467,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Custom Judge\u0022"
+        "System.String[]const System.String MetricName = \u0022custom-judge\u0022"
       ],
       "Events": []
     },
@@ -1446,7 +1487,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Goal Accuracy\u0022"
+        "System.String[]const System.String MetricName = \u0022goal-accuracy\u0022"
       ],
       "Events": []
     },
@@ -1466,7 +1507,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Goal Progression\u0022"
+        "System.String[]const System.String MetricName = \u0022goal-progression\u0022"
       ],
       "Events": []
     },
@@ -1505,7 +1546,7 @@
         "System.String[]System.String Version { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Hallucination\u0022"
+        "System.String[]const System.String MetricName = \u0022hallucination\u0022"
       ],
       "Events": []
     },
@@ -1525,7 +1566,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Memory Accuracy\u0022"
+        "System.String[]const System.String MetricName = \u0022memory-accuracy\u0022"
       ],
       "Events": []
     },
@@ -1562,7 +1603,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Noise Sensitivity\u0022"
+        "System.String[]const System.String MetricName = \u0022noise-sensitivity\u0022"
       ],
       "Events": []
     },
@@ -1582,7 +1623,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Reasoning Coherence\u0022"
+        "System.String[]const System.String MetricName = \u0022reasoning-coherence\u0022"
       ],
       "Events": []
     },
@@ -1602,7 +1643,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Reasoning Efficiency\u0022"
+        "System.String[]const System.String MetricName = \u0022reasoning-efficiency\u0022"
       ],
       "Events": []
     },
@@ -1622,7 +1663,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Reasoning Groundedness\u0022"
+        "System.String[]const System.String MetricName = \u0022reasoning-groundedness\u0022"
       ],
       "Events": []
     },
@@ -1642,7 +1683,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Repetition\u0022"
+        "System.String[]const System.String MetricName = \u0022repetition-detection\u0022"
       ],
       "Events": []
     },
@@ -1662,7 +1703,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022SQL Equivalence\u0022"
+        "System.String[]const System.String MetricName = \u0022sql-semantic-equivalence\u0022"
       ],
       "Events": []
     },
@@ -1682,7 +1723,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Task Success\u0022"
+        "System.String[]const System.String MetricName = \u0022task-success\u0022"
       ],
       "Events": []
     },
@@ -1702,7 +1743,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Topic Adherence\u0022"
+        "System.String[]const System.String MetricName = \u0022topic-adherence\u0022"
       ],
       "Events": []
     },
@@ -1722,7 +1763,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [
-        "System.String[]const System.String MetricName = \u0022Turn Risk\u0022"
+        "System.String[]const System.String MetricName = \u0022turn-risk\u0022"
       ],
       "Events": []
     },
@@ -1853,8 +1894,7 @@
       "Methods": [],
       "Properties": [
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }",
-        "System.String[]System.String MetricName { get; }",
-        "System.String[]System.String PassedMetricName { get; }"
+        "System.String[]System.String MetricName { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -2093,6 +2133,8 @@
         "System.String[]System.String[]override System.Threading.Tasks.ValueTask\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationResult\u003E EvaluateAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]Microsoft.Extensions.AI.ChatResponse modelResponse,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.EvaluationContext\u003E? additionalContext = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.Evaluations.EvalPolicy DefaultPolicy { get; }",
+        "System.String[]System.Boolean NeedsJudge { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
       ],
       "Fields": [],

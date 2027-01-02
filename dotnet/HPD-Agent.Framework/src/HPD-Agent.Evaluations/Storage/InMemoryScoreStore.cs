@@ -390,8 +390,8 @@ public sealed class InMemoryScoreStore : IScoreStore
         DateTimeOffset? from = null, DateTimeOffset? to = null,
         CancellationToken ct = default)
     {
-        // Find (sessionId, threadId, turnIndex) triples that have BOTH a "Turn Risk"
-        // score and a "Turn Autonomy" score, then produce one data point per triple.
+        // Find (sessionId, threadId, turnIndex) triples that have BOTH a "turn-risk"
+        // score and a "turn-autonomy" score, then produce one data point per triple.
         var riskRecords = new Dictionary<(string, string, int), ScoreRecord>();
         var autonomyRecords = new Dictionary<(string, string, int), ScoreRecord>();
 
@@ -403,11 +403,11 @@ public sealed class InMemoryScoreStore : IScoreStore
             var key = (record.SessionId, record.ThreadId, record.TurnIndex);
 
             if (record.EvaluatorName == "TurnRiskEvaluator" ||
-                record.Result.Metrics.ContainsKey("Turn Risk"))
+                record.Result.Metrics.ContainsKey("turn-risk"))
                 riskRecords[key] = record;
 
             if (record.EvaluatorName == "TurnAutonomyEvaluator" ||
-                record.Result.Metrics.ContainsKey("Turn Autonomy"))
+                record.Result.Metrics.ContainsKey("turn-autonomy"))
                 autonomyRecords[key] = record;
         }
 

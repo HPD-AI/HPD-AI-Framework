@@ -181,11 +181,15 @@ public static class RunEvals
             .ToArray();
         var cases = new ConcurrentBag<ReportCase>();
         var failures = new ConcurrentBag<ReportCaseFailure>();
+        foreach (var evalCase in dataset.Cases)
+            if (TwiceNamed(CaseEvaluators(allEvaluators, evalCase, environment: null)) is { } twice)
+                throw new ArgumentException($"Case '{evalCase.Name ?? evalCase.CaseId}' has two checks named '{twice}'. Tell them apart with As.", nameof(evaluators));
+
         var gate = new PolicyGate(options);
         foreach (var needed in dataset.Cases.SelectMany(evalCase => CaseEvaluators(allEvaluators, evalCase, environment: null)))
             gate.Need(needed);
         if (dataset.Cases.Count == 0)
-            foreach (var needed in allEvaluators.Select((evaluator, index) => new CaseEvaluator(evaluator, index, evaluator)))
+            foreach (var needed in allEvaluators.Select(static evaluator => new CaseEvaluator(evaluator, evaluator)))
                 gate.Need(needed);
 
         var judgeConfig = options.JudgeConfig;
@@ -375,8 +379,10 @@ public static class RunEvals
                     if (options.PrepareCase is not null)
                     {
                         scope.Environment = await PrepareAsync(options.PrepareCase, evalCase, ct).ConfigureAwait(false);
+                        if (TwiceNamed(CaseEvaluators(evaluators, evalCase, scope.Environment)) is { } twice)
+                            throw new AgentRunConfigurationException("check_named_twice", "evaluators", $"There are two checks named '{twice}'. Tell them apart with As.");
                         foreach (var evaluator in scope.Environment.Evaluators)
-                            gate.Need(new CaseEvaluator(evaluator, null, evalCase));
+                            gate.Need(new CaseEvaluator(evaluator, evalCase));
                         taskStart = DateTimeOffset.UtcNow;
                     }
 
@@ -764,32 +770,28 @@ public static class RunEvals
     private static EvaluationResult MergeResults(List<EvaluationResult> results)
     {
         var merged = new EvaluationResult();
-        foreach (var result in results)
-        foreach (var (name, metric) in result.Metrics)
-        {
-            // Evaluators of one kind share a metric name. The case passes it only when all of them pass, so a failure stays.
-            if (merged.Metrics.TryGetValue(name, out var earlier) && earlier.GetStatus() is CheckStatus.Failed or CheckStatus.Error)
-                continue;
+        foreach (var (name, metric) in results.SelectMany(static result => result.Metrics))
             merged.Metrics[name] = metric;
-        }
         return merged;
     }
+
+    /// <summary>A name that two checks of one run have, so that one would write over the other; null when there is none.</summary>
+    private static string? TwiceNamed(IEnumerable<CaseEvaluator> evaluators) => evaluators
+        .SelectMany(static check => check.Evaluator.EvaluationMetricNames).GroupBy(static name => name, StringComparer.Ordinal)
+        .FirstOrDefault(static name => name.Count() > 1)?.Key;
 
     /// <summary>What the gate knows of a batch: what has to judge it, and what that found.</summary>
     private sealed class PolicyGate(RunEvalsOptions options)
     {
-        /// <param name="Batch">The position of an evaluator of the whole batch, because others can share its metric; null for one that a case brings.</param>
-        private sealed record Key(int? Batch, string Metric);
+        private sealed record Judgement(string Check, object Source, bool Passed, string? Reason);
 
-        private sealed record Judgement(Key Gate, object Source, bool Passed, string? Reason);
-
-        private readonly ConcurrentQueue<(Key Gate, object Source)> _needed = new();
+        private readonly ConcurrentQueue<(string Check, object Source)> _needed = new();
         private readonly ConcurrentQueue<Judgement> _judgements = new();
 
         /// <summary>Says that the evaluator has to judge something, whether or not a run gets that far.</summary>
         internal void Need(CaseEvaluator needed)
         {
-            if (Metric(needed.Evaluator) is { } metric) _needed.Enqueue((new Key(needed.Batch, metric), needed.Source));
+            if (Metric(needed.Evaluator) is { } metric) _needed.Enqueue((metric, needed.Source));
         }
 
         /// <summary>Keeps what the evaluator found. One that gave no result did not pass.</summary>
@@ -818,20 +820,19 @@ public static class RunEvals
                 if (metric.GetStatus() == CheckStatus.Passed)
                     Keep(name, passed: true, null);
 
-            void Keep(string name, bool passed, string? why) => _judgements.Enqueue(new Judgement(new Key(from.Batch, name), from.Source, passed, why));
+            void Keep(string name, bool passed, string? why) => _judgements.Enqueue(new Judgement(name, from.Source, passed, why));
         }
 
         internal void AddViolations(EvaluationReport report)
         {
-            var judged = _judgements.GroupBy(judgement => judgement.Gate)
-                .ToDictionary(group => group.Key, group => group.Select(judgement => judgement.Source).ToHashSet(ReferenceEqualityComparer.Instance));
-            foreach (var (gate, _) in _needed
-                         .Where(need => judged.GetValueOrDefault(need.Gate)?.Contains(need.Source) != true).DistinctBy(need => need.Gate).OrderBy(need => need.Gate.Batch ?? int.MaxValue))
-                report.AddPolicyViolation(gate.Metric, 0, "it judged no run");
+            var judged = _judgements.GroupBy(static judgement => judgement.Check)
+                .ToDictionary(static check => check.Key, static check => check.Select(static judgement => judgement.Source).ToHashSet(ReferenceEqualityComparer.Instance));
+            foreach (var check in _needed.Where(need => judged.GetValueOrDefault(need.Check)?.Contains(need.Source) != true).Select(static need => need.Check).Distinct())
+                report.AddPolicyViolation(check, 0, "it judged no run");
 
-            foreach (var gate in _judgements.GroupBy(judgement => judgement.Gate).OrderBy(group => group.Key.Batch ?? int.MaxValue))
-                if (gate.FirstOrDefault(judgement => !judgement.Passed) is { } failed)
-                    report.AddPolicyViolation(gate.Key.Metric, (double)gate.Count(judgement => judgement.Passed) / gate.Count(), failed.Reason);
+            foreach (var check in _judgements.GroupBy(static judgement => judgement.Check).OrderBy(static check => check.Key, StringComparer.Ordinal))
+                if (check.FirstOrDefault(static judgement => !judgement.Passed) is { } failed)
+                    report.AddPolicyViolation(check.Key, (double)check.Count(static judgement => judgement.Passed) / check.Count(), failed.Reason);
 
             var runs = report.Cases.Count + report.Failures.Count;
             var refused = report.Failures.Where(static run => run.Outcome != RunOutcome.InfrastructureError).ToList();
@@ -852,17 +853,16 @@ public static class RunEvals
     }
 
     /// <summary>An evaluator of a run of a case, and where it is from.</summary>
-    /// <param name="Batch">Its position among those of the whole batch; null for one that the case or its environment brings.</param>
     /// <param name="Source">What has to be judged once: the evaluator, or the case for one that is made anew for every run.</param>
-    private sealed record CaseEvaluator(IEvaluator Evaluator, int? Batch, object Source);
+    private sealed record CaseEvaluator(IEvaluator Evaluator, object Source);
 
     private static List<CaseEvaluator> CaseEvaluators<TInput>(
         IReadOnlyList<IEvaluator> batchEvaluators, EvalCase<TInput> evalCase, EvalEnvironment? environment)
         where TInput : notnull =>
         [
-            .. batchEvaluators.Select((evaluator, index) => new CaseEvaluator(evaluator, index, evaluator)),
-            .. (evalCase.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, null, evaluator)),
-            .. (environment?.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, null, evalCase)),
+            .. batchEvaluators.Select(static evaluator => new CaseEvaluator(evaluator, evaluator)),
+            .. (evalCase.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, evaluator)),
+            .. (environment?.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, evalCase)),
         ];
 
     private static EvalPolicy ResolvePolicy(IEvaluator evaluator, RunEvalsOptions options)

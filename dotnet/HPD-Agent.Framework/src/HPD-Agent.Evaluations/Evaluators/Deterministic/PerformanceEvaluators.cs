@@ -9,7 +9,7 @@ namespace HPD.Agent.Evaluations.Evaluators.Deterministic;
 /// <summary>BooleanMetric — turn completed within the specified time limit.</summary>
 internal sealed class MaxDurationEvaluator(double maxSeconds) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Max Duration"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["max-duration"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -17,7 +17,7 @@ internal sealed class MaxDurationEvaluator(double maxSeconds) : HpdDeterministic
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Max Duration");
+        var metric = new BooleanMetric("max-duration");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -36,7 +36,7 @@ internal sealed class MaxDurationEvaluator(double maxSeconds) : HpdDeterministic
 /// <summary>BooleanMetric — turn used ≤ N LLM calls.</summary>
 internal sealed class MaxIterationsEvaluator(int maxIterations) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Max Iterations"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["max-iterations"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -44,7 +44,7 @@ internal sealed class MaxIterationsEvaluator(int maxIterations) : HpdDeterminist
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Max Iterations");
+        var metric = new BooleanMetric("max-iterations");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -63,7 +63,7 @@ internal sealed class MaxIterationsEvaluator(int maxIterations) : HpdDeterminist
 /// <summary>BooleanMetric — total tokens ≤ N.</summary>
 internal sealed class MaxTokensEvaluator(int maxTokens) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Max Tokens"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["max-tokens"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -71,7 +71,7 @@ internal sealed class MaxTokensEvaluator(int maxTokens) : HpdDeterministicEvalua
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Max Tokens");
+        var metric = new BooleanMetric("max-tokens");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -91,7 +91,7 @@ internal sealed class MaxTokensEvaluator(int maxTokens) : HpdDeterministicEvalua
 /// <summary>BooleanMetric — input tokens ≤ N.</summary>
 internal sealed class MaxInputTokensEvaluator(int maxTokens) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Max Input Tokens"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["max-input-tokens"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -99,7 +99,7 @@ internal sealed class MaxInputTokensEvaluator(int maxTokens) : HpdDeterministicE
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Max Input Tokens");
+        var metric = new BooleanMetric("max-input-tokens");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -119,7 +119,7 @@ internal sealed class MaxInputTokensEvaluator(int maxTokens) : HpdDeterministicE
 /// <summary>BooleanMetric — output tokens ≤ N.</summary>
 internal sealed class MaxOutputTokensEvaluator(int maxTokens) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Max Output Tokens"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["max-output-tokens"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -127,7 +127,7 @@ internal sealed class MaxOutputTokensEvaluator(int maxTokens) : HpdDeterministic
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Max Output Tokens");
+        var metric = new BooleanMetric("max-output-tokens");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -147,7 +147,7 @@ internal sealed class MaxOutputTokensEvaluator(int maxTokens) : HpdDeterministic
 /// <summary>NumericMetric — reports turn latency in seconds.</summary>
 internal sealed class LatencyEvaluator : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Latency"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["latency"];
     public override EvalPolicy DefaultPolicy => EvalPolicy.TrackTrend;
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
@@ -156,7 +156,7 @@ internal sealed class LatencyEvaluator : HpdDeterministicEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new NumericMetric("Latency");
+        var metric = new NumericMetric("latency");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -184,7 +184,7 @@ internal sealed class MaxCostEvaluator(double maxCostUsd) : HpdDeterministicEval
         "cost"
     ];
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Max Cost"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["max-cost"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -192,7 +192,7 @@ internal sealed class MaxCostEvaluator(double maxCostUsd) : HpdDeterministicEval
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Max Cost");
+        var metric = new BooleanMetric("max-cost");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)

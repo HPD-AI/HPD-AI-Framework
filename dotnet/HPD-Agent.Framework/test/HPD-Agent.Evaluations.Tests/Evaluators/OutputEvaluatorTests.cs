@@ -32,7 +32,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputContainsEvaluator("Paris")
             .EvaluateAsync([], Respond("The capital of France is Paris."));
 
-        result.ShouldHaveBooleanMetric("Output Contains", true)
+        result.ShouldHaveBooleanMetric("output-contains", true)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -42,7 +42,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputContainsEvaluator("Paris")
             .EvaluateAsync([], Respond("The capital of France is Lyon."));
 
-        result.ShouldHaveBooleanMetric("Output Contains", false);
+        result.ShouldHaveBooleanMetric("output-contains", false);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputContainsEvaluator("paris")
             .EvaluateAsync([], Respond("The answer is Paris."));
 
-        result.ShouldHaveBooleanMetric("Output Contains", false);
+        result.ShouldHaveBooleanMetric("output-contains", false);
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputContainsEvaluator("Paris")
             .EvaluateAsync([], Respond(string.Empty));
 
-        result.ShouldHaveBooleanMetric("Output Contains", false);
+        result.ShouldHaveBooleanMetric("output-contains", false);
     }
 
     // ── OutputMatchesRegexEvaluator ───────────────────────────────────────────
@@ -72,7 +72,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputMatchesRegexEvaluator(@"\b\d{4}\b")  // 4-digit number
             .EvaluateAsync([], Respond("The year is 2026."));
 
-        result.ShouldHaveBooleanMetric("Output Matches Regex", true);
+        result.ShouldHaveBooleanMetric("output-matches-regex", true);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputMatchesRegexEvaluator(@"\b\d{4}\b")
             .EvaluateAsync([], Respond("No numbers here."));
 
-        result.ShouldHaveBooleanMetric("Output Matches Regex", false);
+        result.ShouldHaveBooleanMetric("output-matches-regex", false);
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputMatchesRegexEvaluator(@"[\w.]+@[\w.]+")
             .EvaluateAsync([], Respond("Contact us at hello@example.com"));
 
-        result.ShouldHaveBooleanMetric("Output Matches Regex", true);
+        result.ShouldHaveBooleanMetric("output-matches-regex", true);
     }
 
     // ── OutputEqualsEvaluator ─────────────────────────────────────────────────
@@ -101,7 +101,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputEqualsEvaluator("Paris")
             .EvaluateAsync([], Respond("Paris"));
 
-        result.ShouldHaveBooleanMetric("Output Equals", true);
+        result.ShouldHaveBooleanMetric("output-equals", true);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputEqualsEvaluator("Paris")
             .EvaluateAsync([], Respond("Paris "));
 
-        result.ShouldHaveBooleanMetric("Output Equals", false);
+        result.ShouldHaveBooleanMetric("output-equals", false);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class OutputEvaluatorTests
         var result = await new OutputEqualsEvaluator("Paris")
             .EvaluateAsync([], Respond("paris"));
 
-        result.ShouldHaveBooleanMetric("Output Equals", false);
+        result.ShouldHaveBooleanMetric("output-equals", false);
     }
 
     // ── EqualsGroundTruthEvaluator ────────────────────────────────────────────
@@ -132,7 +132,7 @@ public sealed class OutputEvaluatorTests
         var result = await new EqualsGroundTruthEvaluator()
             .EvaluateAsync([], Respond("Paris"), additionalContext: [ctx]);
 
-        result.ShouldHaveBooleanMetric("Equals Ground Truth", true);
+        result.ShouldHaveBooleanMetric("equals-ground-truth", true);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class OutputEvaluatorTests
         var result = await new EqualsGroundTruthEvaluator()
             .EvaluateAsync([], Respond("London"), additionalContext: [ctx]);
 
-        result.ShouldHaveBooleanMetric("Equals Ground Truth", false);
+        result.ShouldHaveBooleanMetric("equals-ground-truth", false);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class OutputEvaluatorTests
         var result = await new KeywordCoverageEvaluator(["France", "capital", "Paris"])
             .EvaluateAsync([], Respond("Paris is the capital of France."));
 
-        result.ShouldHaveNumericMetricInRange("Keyword Coverage", 1.0, 1.0);
+        result.ShouldHaveNumericMetricInRange("keyword-coverage", 1.0, 1.0);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class OutputEvaluatorTests
             .EvaluateAsync([], Respond("Paris is the capital."));
 
         // 2 of 4 keywords found: "capital" and "Paris" — "France" and "city" are absent
-        result.ShouldHaveNumericMetricInRange("Keyword Coverage", 0.49, 0.51);
+        result.ShouldHaveNumericMetricInRange("keyword-coverage", 0.49, 0.51);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class OutputEvaluatorTests
         var result = await new KeywordCoverageEvaluator(["quantum", "neutron"])
             .EvaluateAsync([], Respond("The sky is blue."));
 
-        result.ShouldHaveNumericMetricInRange("Keyword Coverage", 0.0, 0.0);
+        result.ShouldHaveNumericMetricInRange("keyword-coverage", 0.0, 0.0);
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class OutputEvaluatorTests
         var result = await new KeywordCoverageEvaluator([])
             .EvaluateAsync([], Respond("anything"));
 
-        result.ShouldHaveNumericMetricInRange("Keyword Coverage", 1.0, 1.0);
+        result.ShouldHaveNumericMetricInRange("keyword-coverage", 1.0, 1.0);
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed class OutputEvaluatorTests
         var result = await new KeywordCoverageEvaluator(["PARIS", "FRANCE"])
             .EvaluateAsync([], Respond("paris is in france"));
 
-        result.ShouldHaveNumericMetricInRange("Keyword Coverage", 1.0, 1.0);
+        result.ShouldHaveNumericMetricInRange("keyword-coverage", 1.0, 1.0);
     }
 
     // ── ContentSimilarityEvaluator ────────────────────────────────────────────
@@ -215,7 +215,7 @@ public sealed class OutputEvaluatorTests
         var result = await new ContentSimilarityEvaluator("Paris is the capital.")
             .EvaluateAsync([], Respond("Paris is the capital."));
 
-        result.ShouldHaveNumericMetricInRange("Content Similarity", 0.85, 1.0);
+        result.ShouldHaveNumericMetricInRange("content-similarity", 0.85, 1.0);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class OutputEvaluatorTests
         var result = await new ContentSimilarityEvaluator("AAAAAAAAAA")
             .EvaluateAsync([], Respond("BBBBBBBBBB"));
 
-        result.ShouldHaveNumericMetricInRange("Content Similarity", 0.0, 0.1);
+        result.ShouldHaveNumericMetricInRange("content-similarity", 0.0, 0.1);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class OutputEvaluatorTests
         var result = await new ContentSimilarityEvaluator("Paris is great")
             .EvaluateAsync([], Respond("Paris is wonderful"));
 
-        var nm = result.ShouldHaveNumericMetricInRange("Content Similarity", 0.3, 0.8);
+        var nm = result.ShouldHaveNumericMetricInRange("content-similarity", 0.3, 0.8);
         nm.Value!.Value.Should().BeLessThan(1.0, "strings differ in the last word");
     }
 
@@ -244,7 +244,7 @@ public sealed class OutputEvaluatorTests
         var result = await new ContentSimilarityEvaluator(string.Empty)
             .EvaluateAsync([], Respond(string.Empty));
 
-        result.ShouldHaveNumericMetricInRange("Content Similarity", 1.0, 1.0);
+        result.ShouldHaveNumericMetricInRange("content-similarity", 1.0, 1.0);
     }
 
     [Fact]
@@ -253,6 +253,6 @@ public sealed class OutputEvaluatorTests
         var result = await new ContentSimilarityEvaluator("Paris")
             .EvaluateAsync([], Respond(string.Empty));
 
-        result.ShouldHaveNumericMetricInRange("Content Similarity", 0.0, 0.0);
+        result.ShouldHaveNumericMetricInRange("content-similarity", 0.0, 0.0);
     }
 }

@@ -23,7 +23,7 @@ namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
 /// </summary>
 public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
 {
-    public const string MetricName = "Hallucination";
+    public const string MetricName = "hallucination";
 
     private const string NoContext = "No grounding context provided.";
     private const string Unreadable = "The judge's answer is none of SUPPORTED, CONTRADICTED and UNSUPPORTED.";
@@ -128,7 +128,7 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
 /// </summary>
 public sealed class ContextRecallEvaluator : HpdDecomposeVerifyEvaluatorBase
 {
-    public const string MetricName = "Context Recall";
+    public const string MetricName = "context-recall";
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
     internal override PassMark? Mark => PassMark.AtLeast(0.5);
@@ -223,7 +223,7 @@ public sealed class ContextRecallEvaluator : HpdDecomposeVerifyEvaluatorBase
 /// </summary>
 public sealed class ContextPrecisionEvaluator : HpdDecomposeVerifyEvaluatorBase
 {
-    public const string MetricName = "Context Precision";
+    public const string MetricName = "context-precision";
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
     // 1.0.0 took every document for a relevant one.

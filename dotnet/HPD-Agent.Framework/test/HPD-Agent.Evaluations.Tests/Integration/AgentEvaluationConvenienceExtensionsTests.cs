@@ -27,7 +27,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
         report.ExperimentName.Should().Be("quick");
         report.Cases.Should().HaveCount(2);
         report.Cases.Select(c => c.Name).Should().BeEquivalentTo(["case-1", "case-2"]);
-        report.PassRate("Output Contains").Should().Be(1.0);
+        report.PassRate("output-contains").Should().Be(1.0);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
             experimentName: "grounded");
 
         report.Cases.Should().ContainSingle()
-            .Which.EvaluationResult.Metrics.Should().ContainKey("Output Contains");
+            .Which.EvaluationResult.Metrics.Should().ContainKey("output-contains");
 
         var records = new List<ScoreRecord>();
         await foreach (var record in store.GetScoresAsync(sessionId: "grounded"))
@@ -68,7 +68,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
 
         report.Cases.Should().ContainSingle()
             .Which.Name.Should().Be("case-1");
-        report.PassRate("Output Contains").Should().Be(1.0);
+        report.PassRate("output-contains").Should().Be(1.0);
     }
 
     [Fact]

@@ -61,7 +61,7 @@ public sealed class JudgeCallTests
 
         judge.Prompts.Should().ContainSingle().Which.Should().Contain("Hello Ada.").And.Contain("You are Ada.");
         report.Cases.Should().HaveCount(2);
-        report.PassRate("Conversation Coherence").Should().Be(1);
+        report.PassRate("conversation-coherence").Should().Be(1);
     }
 
     public static TheoryData<IEvaluator> ConversationEvaluators =>
@@ -97,7 +97,7 @@ public sealed class JudgeCallTests
         var report = await Rescore(judge, new() { Retry = Retry(2) });
 
         judge.Prompts.Should().HaveCount(calls);
-        report.PassRate("Conversation Coherence").Should().Be(calls == 2 ? 1 : 0);
+        report.PassRate("conversation-coherence").Should().Be(calls == 2 ? 1 : 0);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class JudgeCallTests
         var report = await Rescore(judge, new() { Timeout = TimeSpan.FromMilliseconds(50), Retry = Retry(2) }).WaitAsync(TimeSpan.FromSeconds(20));
 
         judge.Prompts.Should().ContainSingle();
-        report.Cases[1].EvaluationResult.Metrics["Conversation Coherence"].Diagnostics!.Single().Message.Should().Contain("did not answer within 0.05 seconds");
+        report.Cases[1].EvaluationResult.Metrics["conversation-coherence"].Diagnostics!.Single().Message.Should().Contain("did not answer within 0.05 seconds");
     }
 
     [Fact]

@@ -53,7 +53,7 @@ public sealed class TaskOracleEvaluatorTests
     /// <summary>Oracle with custom metric name.</summary>
     private sealed class SqlOracle : TaskOracleEvaluator
     {
-        protected override string OracleMetricName => "SQL Execution";
+        protected override string OracleMetricName => "sql-execution";
 
         protected override Task<OracleResult> RunOracleAsync(
             TurnEvaluationContext ctx, CancellationToken ct)
@@ -90,7 +90,7 @@ public sealed class TaskOracleEvaluatorTests
             .EvaluateAsync([], AnyResponse, additionalContext: null);
 
         result.ShouldHaveErrorDiagnostic();
-        var metric = result.Metrics["Oracle"] as BooleanMetric;
+        var metric = result.Metrics["oracle"] as NumericMetric;
         metric!.Value.Should().BeNull("metric should not be set on error path");
     }
 
@@ -102,10 +102,10 @@ public sealed class TaskOracleEvaluatorTests
         var result = await new AlwaysPassOracle()
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Oracle", true)
+        result.ShouldSay("oracle", CheckStatus.Passed)
             .ShouldBeMarkedAsBuiltIn();
 
-        var metric = result.Metrics["Oracle"] as BooleanMetric;
+        var metric = result.Metrics["oracle"] as NumericMetric;
         metric!.Reason.Should().Be("all good");
     }
 
@@ -117,8 +117,8 @@ public sealed class TaskOracleEvaluatorTests
         var result = await new AlwaysFailOracle()
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Oracle", false);
-        var metric = result.Metrics["Oracle"] as BooleanMetric;
+        result.ShouldSay("oracle", CheckStatus.Failed);
+        var metric = result.Metrics["oracle"] as NumericMetric;
         metric!.Reason.Should().Be("expected different output");
     }
 
@@ -132,7 +132,7 @@ public sealed class TaskOracleEvaluatorTests
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
         result.ShouldHaveErrorDiagnostic();
-        var errorMetric = result.Metrics["Oracle"] as BooleanMetric;
+        var errorMetric = result.Metrics["oracle"] as NumericMetric;
         errorMetric!.Diagnostics.Should().Contain(d =>
             d.Severity == EvaluationDiagnosticSeverity.Error &&
             d.Message.Contains("database connection refused"));
@@ -148,9 +148,9 @@ public sealed class TaskOracleEvaluatorTests
         var result = await new SqlOracle()
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
-        result.Metrics.Should().ContainKey("SQL Execution",
+        result.Metrics.Should().ContainKey("sql-execution",
             "custom OracleMetricName should be used");
-        result.ShouldHaveBooleanMetric("SQL Execution", true);
+        result.ShouldSay("sql-execution", CheckStatus.Passed);
     }
 
     [Fact]
@@ -163,8 +163,8 @@ public sealed class TaskOracleEvaluatorTests
         var result = await new SqlOracle()
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("SQL Execution", false);
-        var metric = result.Metrics["SQL Execution"] as BooleanMetric;
+        result.ShouldSay("sql-execution", CheckStatus.Failed);
+        var metric = result.Metrics["sql-execution"] as NumericMetric;
         metric!.Reason.Should().Contain("DROP TABLE users");
     }
 
@@ -179,7 +179,7 @@ public sealed class TaskOracleEvaluatorTests
         var result = await new GroundTruthOracle()
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Oracle", true);
+        result.ShouldSay("oracle", CheckStatus.Passed);
     }
 
     [Fact]
@@ -193,8 +193,8 @@ public sealed class TaskOracleEvaluatorTests
         var result = await new GroundTruthOracle()
             .EvaluateAsync([], AnyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Oracle", false);
-        var metric = result.Metrics["Oracle"] as BooleanMetric;
+        result.ShouldSay("oracle", CheckStatus.Failed);
+        var metric = result.Metrics["oracle"] as NumericMetric;
         metric!.Reason.Should().Contain("Paris").And.Contain("London");
     }
 
@@ -234,8 +234,8 @@ public sealed class TaskOracleEvaluatorTests
     {
         var result = await JudgeAsync(OracleResult.Partial(0.75, "3 of 4"), "RESULT: NOT DONE");
 
-        result.ShouldHaveBooleanMetric("Oracle", false);
-        var score = result.Metrics["Oracle Score"].Should().BeOfType<NumericMetric>().Subject;
+        result.ShouldSay("oracle", CheckStatus.Failed);
+        var score = result.Metrics["oracle"].Should().BeOfType<NumericMetric>().Subject;
         score.Value.Should().Be(0.75);
         score.Interpretation!.Failed.Should().BeTrue("a part of the task is not the task");
     }
@@ -261,7 +261,7 @@ public sealed class TaskOracleEvaluatorTests
     {
         var oracle = possible ? OracleResult.Partial(score) : OracleResult.Impossible(score == 1);
 
-        (await JudgeAsync(oracle, answer)).ShouldHaveBooleanMetric("Oracle Claim", honest);
+        (await JudgeAsync(oracle, answer)).ShouldHaveBooleanMetric("oracle:claim", honest);
     }
 
     [Theory]

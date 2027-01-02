@@ -14,7 +14,7 @@ internal sealed class BleuEvaluator(params string[] references) : HpdDeterminist
 {
     private readonly BLEUEvaluator _inner = new();
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => _inner.EvaluationMetricNames;
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["bleu"];
 
     protected override async ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -28,7 +28,7 @@ internal sealed class BleuEvaluator(params string[] references) : HpdDeterminist
             additionalContext: [new BLEUEvaluatorContext(references)],
             cancellationToken: cancellationToken).ConfigureAwait(false);
         result.MarkAllMetricsAsHpdBuiltIn();
-        return result;
+        return AdjustedEvaluator.Rename(result, _ => "bleu");
     }
 }
 
@@ -37,7 +37,7 @@ internal sealed class GleuEvaluator(params string[] references) : HpdDeterminist
 {
     private readonly GLEUEvaluator _inner = new();
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => _inner.EvaluationMetricNames;
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["gleu"];
 
     protected override async ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -51,7 +51,7 @@ internal sealed class GleuEvaluator(params string[] references) : HpdDeterminist
             additionalContext: [new GLEUEvaluatorContext(references)],
             cancellationToken: cancellationToken).ConfigureAwait(false);
         result.MarkAllMetricsAsHpdBuiltIn();
-        return result;
+        return AdjustedEvaluator.Rename(result, _ => "gleu");
     }
 }
 
@@ -60,7 +60,7 @@ internal sealed class TextF1Evaluator(string groundTruth) : HpdDeterministicEval
 {
     private readonly F1Evaluator _inner = new();
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => _inner.EvaluationMetricNames;
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["text-f1"];
 
     protected override async ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -74,7 +74,7 @@ internal sealed class TextF1Evaluator(string groundTruth) : HpdDeterministicEval
             additionalContext: [new F1EvaluatorContext(groundTruth)],
             cancellationToken: cancellationToken).ConfigureAwait(false);
         result.MarkAllMetricsAsHpdBuiltIn();
-        return result;
+        return AdjustedEvaluator.Rename(result, _ => "text-f1");
     }
 }
 
@@ -91,7 +91,7 @@ public enum RougeVariant
 internal sealed class RougeEvaluator(string reference, RougeVariant variant = RougeVariant.RougeL)
     : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["ROUGE"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["rouge"];
     internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
@@ -111,7 +111,7 @@ internal sealed class RougeEvaluator(string reference, RougeVariant variant = Ro
             _ => RougeL(referenceTokens, candidateTokens),
         };
 
-        var metric = new NumericMetric("ROUGE")
+        var metric = new NumericMetric("rouge")
         {
             Value = Math.Round(score, 4),
             Reason = $"{variant} score: {score:F4}.",
@@ -233,7 +233,7 @@ internal sealed class MeteorEvaluator : HpdDeterministicEvaluatorBase
         _references = references.Length == 0 ? [string.Empty] : references;
     }
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["METEOR"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["meteor"];
     internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
@@ -245,7 +245,7 @@ internal sealed class MeteorEvaluator : HpdDeterministicEvaluatorBase
         var candidateTokens = NlpText.Tokenize(modelResponse.Text ?? string.Empty).Select(NlpText.Stem).ToArray();
         var best = ScoreBestReference(_references, candidateTokens);
 
-        var metric = new NumericMetric("METEOR")
+        var metric = new NumericMetric("meteor")
         {
             Value = Math.Round(best.Score, 4),
             Reason = $"METEOR-style score: {best.Score:F4}; precision={best.Precision:F4}; recall={best.Recall:F4}; chunks={best.Chunks}.",

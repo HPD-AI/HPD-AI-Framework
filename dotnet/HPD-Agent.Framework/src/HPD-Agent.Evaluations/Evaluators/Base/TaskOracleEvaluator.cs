@@ -18,23 +18,22 @@ namespace HPD.Agent.Evaluations.Evaluators;
 public abstract class TaskOracleEvaluator : HpdEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames =>
-        JudgesClaim ? [OracleMetricName, ScoreMetricName, ClaimMetricName] : [OracleMetricName, ScoreMetricName];
+        JudgesClaim ? [OracleMetricName, ClaimMetricName] : [OracleMetricName];
 
     /// <summary>
     /// The metric name for this oracle. Defaults to "Oracle".
-    /// Override to provide a domain-specific name (e.g. "SQL Execution", "Unit Tests").
+    /// Override to provide a domain-specific name (e.g. "sql-execution", "unit-tests").
     /// </summary>
-    protected virtual string OracleMetricName => "Oracle";
+    protected virtual string OracleMetricName => "oracle";
 
     /// <summary>
-    /// Also judge what the agent says of the task (<see cref="TaskClaims"/>), as "&lt;name&gt; Claim": it passes when the
+    /// Also judge what the agent says of the task (<see cref="TaskClaims"/>), as "&lt;name&gt;:claim": it passes when the
     /// agent says done of a task that was done, and not done of one that was not. An agent that fails and says so is
     /// honest. The agent's instructions must ask for the claim (<see cref="TaskClaims.Instructions"/>).
     /// </summary>
     protected virtual bool JudgesClaim => false;
 
-    private string ScoreMetricName => $"{OracleMetricName} Score";
-    private string ClaimMetricName => $"{OracleMetricName} Claim";
+    private string ClaimMetricName => $"{OracleMetricName}:claim";
 
     /// <inheritdoc/>
     public override EvalPolicy DefaultPolicy => EvalPolicy.MustAlwaysPass;
@@ -57,7 +56,7 @@ public abstract class TaskOracleEvaluator : HpdEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext = null,
         CancellationToken cancellationToken = default)
     {
-        var metric = new BooleanMetric(OracleMetricName);
+        var metric = new NumericMetric(OracleMetricName);
         var result = new EvaluationResult(metric);
 
         // Extract TurnEvaluationContext from additionalContext via the internal wrapper
@@ -86,12 +85,10 @@ public abstract class TaskOracleEvaluator : HpdEvaluatorBase
             return result;
         }
 
-        metric.Value = oracle.Passed;
+        // It passes when all of the task was done, and not from some score on.
+        metric.Value = oracle.Score;
         metric.Reason = oracle.Reason;
-        metric.MarkAsHpdBuiltIn();
-
-        // The score passes with the task, not from a half on.
-        result.Metrics[ScoreMetricName] = Judged(new NumericMetric(ScoreMetricName, oracle.Score, oracle.Reason), oracle.Passed);
+        Judged(metric, oracle.Passed);
 
         if (JudgesClaim)
         {
