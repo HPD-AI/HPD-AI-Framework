@@ -176,7 +176,7 @@ public sealed class CollectTests(ITestOutputHelper output)
             "/advert" => ("200 OK", $"<ul class=rows>{Rows(page)}</ul>{(page < 3 ? $"<a href=/advert?page={page + 1} onclick=\"open('/else')\">Next</a>" : "")}", 0),
             "/slow" => ("200 OK", Endless("'/more?page='+(++p)"), 0),
             "/asks" => ("200 OK", Endless("'/more?page='+(++p),{method:'POST',body:'page='+p}"), 0),
-            "/leaves" => ("200 OK", $"<ul>{Rows(1, 30)}</ul><script>setTimeout(()=>location='/else',1500)</script>", 0),
+            "/leaves" => ("200 OK", $"<ul>{Rows(1, 30)}</ul><script>setTimeout(()=>location='/else',{1500 * Slow})</script>", 0),
             "/more" => ("200 OK", Rows(page), page == 3 ? 2000 : 300),
             _ => ("200 OK", "<title>Else</title><p>Something else</p>", 0),
         };
