@@ -79,7 +79,7 @@ public class BrowserSendingPolicy : IPermissionPolicy, IValidatedPermissionRuleP
     {
         ArgumentNullException.ThrowIfNull(sending);
         List<PermissionChoice> choices = [new(Once, "Allow once", PermissionDecisionKind.Allow)];
-        if (sending.FieldCount is not null) choices.Add(new(Always, Cut($"Always allow {sending.Short}", 128), PermissionDecisionKind.Allow));
+        if (sending.FieldCount is not null) choices.Add(new(Always, Cut($"Always allow {(sending with { Address = SentRequest.Like(sending.Method, sending.Address) }).Short}", 128), PermissionDecisionKind.Allow));
         choices.Add(new(No, "Deny", PermissionDecisionKind.Deny));
         return new()
         {
@@ -99,7 +99,7 @@ public class BrowserSendingPolicy : IPermissionPolicy, IValidatedPermissionRuleP
     /// <summary>This address, and where one address does many things, this one of them.</summary>
     private static JsonElement Rule(BrowserSending sending)
     {
-        var rule = new System.Text.Json.Nodes.JsonObject { ["method"] = sending.Method, ["address"] = sending.Address };
+        var rule = new System.Text.Json.Nodes.JsonObject { ["method"] = sending.Method, ["address"] = SentRequest.Like(sending.Method, sending.Address) };
         if (sending.Operation is not null) rule["operation"] = sending.Operation;
         return JsonSerializer.SerializeToElement(rule, BrowserJson.Default.JsonObject);
     }

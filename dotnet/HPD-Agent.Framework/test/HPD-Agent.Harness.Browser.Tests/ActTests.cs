@@ -316,17 +316,25 @@ public sealed class ActTests(ITestOutputHelper output)
         {
             await using var conversation = await hub.OpenConversationAsync(stop);
             var said = new System.Text.StringBuilder();
+            var asked = new ConcurrentQueue<string>();
             foreach (var call in task.Split('\n')[1..].Where(static l => l.Length > 0))
             {
                 var clock = Stopwatch.StartNew();
                 try
                 {
-                    var result = await new BrowserActor(conversation, new()).RunAsync(ContractTests.Steps(call), stop);
+                    var result = await new BrowserActor(conversation, new()
+                    {
+                        Ask = (sending, _) =>
+                        {
+                            asked.Enqueue($"{sending.Step} {sending.On?.Name}: {sending.Method} {sending.Address} {sending.Operation} ({sending.FieldCount})");
+                            return Task.FromResult(new SendingAnswer(true));
+                        },
+                    }).RunAsync(ContractTests.Steps(call), stop);
                     said.Append($"\n> {call}\n  {clock.ElapsedMilliseconds} ms {string.Join(" | ", result.Steps.Select(static s => $"{s.Step} {s.Effect} {s.Got?.GetRawText()} {(s.Error is { } e ? $"{e.Code}: {e.Message} {string.Join(", ", e.Things?.Select(static t => $"{t.Role} {t.Name ?? t.Text}") ?? [])}" : "")}"))}\n  {result.Page?.Title} {result.Page?.Address} {string.Join("; ", result.Notes?.Select(static n => $"{n.Kind} {n.Text}") ?? [])}\n{result.View?.Replace("\n", "\n      ").Insert(0, "      ")}");
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { said.Append($"\n> {call}\n  {clock.ElapsedMilliseconds} ms THREW {e}"); }
             }
-            output.WriteLine($"\n== {task.Split('\n')[0].TrimStart('#', ' ')}{said}");
+            output.WriteLine($"\n== {task.Split('\n')[0].TrimStart('#', ' ')}{string.Concat(asked.Select(static a => $"\n  ASKED {a}"))}{said}");
         });
     }
 

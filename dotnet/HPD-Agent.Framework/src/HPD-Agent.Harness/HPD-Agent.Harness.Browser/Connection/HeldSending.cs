@@ -111,6 +111,13 @@ internal sealed partial class SentRequest
 
     private string? Header(string name) => Headers.FirstOrDefault(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
 
+    /// <summary>
+    /// The address with (id) for each part that is a random one. Many pages send each of their log entries to an address of its own. Only of a POST: what changes or deletes one thing is about that one.
+    /// </summary>
+    public static string Like(string method, string address) => method == "POST" ? RandomId().Replace(address, "/(id)") : address;
+
+    [GeneratedRegex(@"/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}(?=/|$)")] private static partial Regex RandomId();
+
     private string Place => $"{Address.Scheme}://{Address.Authority}{Address.AbsolutePath}";
 
     /// <summary>
@@ -122,7 +129,7 @@ internal sealed partial class SentRequest
         {
             if (!Fields.Read) return null;
             IEnumerable<string> Names(IEnumerable<SentField> of) => of.Select(static f => Index().Replace(f.Name, "[]") + (f.File is null ? "" : " (file)")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
-            var all = string.Join('\n', [Method, Place, "?", .. Names(Query), "=", .. Names(Fields.Fields), "!", Operation]);
+            var all = string.Join('\n', [Method, Like(Method, Place), "?", .. Names(Query), "=", .. Names(Fields.Fields), "!", Operation]);
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(all)));
         }
     }
@@ -135,7 +142,7 @@ internal sealed partial class SentRequest
         get
         {
             var named = Query.Concat(Fields.Fields).Where(static f => f.Value is { Length: > 0 } && OperationField().IsMatch(f.Name) && !(f.Name.EndsWith("query", StringComparison.OrdinalIgnoreCase) && !Operations().IsMatch(f.Value)))
-                .Select(static f => (f.Name, Value: Spaces().Replace(f.Value!, " ").Trim()))
+                .Select(static f => (Name: Index().Replace(f.Name, "[]"), Value: Spaces().Replace(f.Value!, " ").Trim()))
                 .Concat(Headers.Where(static h => OperationHeader().IsMatch(h.Key)).Select(static h => (Name: h.Key.ToLowerInvariant(), h.Value)))
                 .Select(static o => $"{o.Name}={(o.Value.Length <= LongestShown ? o.Value : $"{o.Value[..LongestShown]}… {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(o.Value)))[..16]}")}")
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();

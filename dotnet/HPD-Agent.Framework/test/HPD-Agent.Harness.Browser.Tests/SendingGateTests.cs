@@ -473,6 +473,11 @@ public sealed class SendingGateTests
         var shape = Request("a=1&b=2", "").Shape;
         Request("b=5&a=9", "", Shop + "orders?key=other").Shape.Should().Be(shape);
         Request("a=1", "").Shape.Should().NotBe(shape);
+        // A log entry with an address of its own is as the last one; a thing that is changed or deleted is not.
+        string[] logs = [Shop + "log/cb137613-5a4f-4880-966c-0330d8271e18", Shop + "log/35a1fbb5-07af-49bb-b519-b02150213866"];
+        Request("a=1", "", logs[0]).Shape.Should().Be(Request("a=1", "", logs[1]).Shape).And.NotBe(Request("a=1", "", Shop + "log/12").Shape);
+        SentRequest.Like("DELETE", logs[0]).Should().Be(logs[0]);
+        SentRequest.Like("POST", logs[0] + "/pay").Should().Be(Shop + "log/(id)/pay");
         Request("a=1&b=2", "", Shop + "orders?key=1&buy=1").Shape.Should().NotBe(shape);
         Request("a=1&b=2", "", Shop + "orders/2?key=1").Shape.Should().NotBe(shape);
         Request("a=1&b=2", "", headers: ("Next-Action", "7f3a")).Shape.Should().NotBe(shape);
