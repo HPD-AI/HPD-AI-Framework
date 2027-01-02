@@ -2,10 +2,10 @@
   "TypeCount": 164,
   "MethodCount": 451,
   "ConstructorCount": 121,
-  "PropertyCount": 524,
+  "PropertyCount": 525,
   "FieldCount": 85,
   "EventCount": 0,
-  "Fingerprint": "9f4977e9c7a847b57f6c1a18788cbe2cdb7e7fc3a15818cbc019741f2d5ac2a6",
+  "Fingerprint": "34be600befafd5454a9a8ae706c414d52c19d5e207bab2eddd06e37030f665e7",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -407,7 +407,7 @@
       ],
       "Properties": [
         "System.String[]System.Boolean HasPolicyViolations { get; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.ReportAnalysis\u003E Analyses { get; private set; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.ReportAnalysis\u003E Analyses { get; internal set; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.ReportCase\u003E Cases { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.ReportCaseFailure\u003E Failures { get; }",
         "System.String[]System.Double InfrastructureErrorRate { get; }",
@@ -1451,7 +1451,8 @@
       ],
       "Methods": [],
       "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }"
+        "System.String[]System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E EvaluationMetricNames { get; }",
+        "System.String[]System.String Version { get; }"
       ],
       "Fields": [
         "System.String[]const System.String MetricName = \u0022Hallucination\u0022"

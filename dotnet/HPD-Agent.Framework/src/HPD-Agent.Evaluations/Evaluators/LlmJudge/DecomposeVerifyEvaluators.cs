@@ -17,11 +17,28 @@ namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
 /// verifying each against the supplied grounding context (decompose-verify, RAGAS).
 /// Score = contradicted_claims / total_claims (0 = no hallucination, 1 = fully hallucinated).
 /// Unsupported claims (not mentioned in context) are NOT counted as hallucinations.
+/// Passes when no claim is contradicted. Without a context to check the claims against it does not pass.
 /// Requires GroundingDocumentContext. Default policy: TrackTrend.
 /// </summary>
 public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
 {
     public const string MetricName = "Hallucination";
+
+    private const string NoContext = "No grounding context provided.";
+
+    // 1.0.0 passed from a score of 0.5 on, where a higher score is worse.
+    public override string Version => "2.0.0";
+
+    private protected override EvaluationMetricInterpretation Interpret(IReadOnlyList<ClaimVerdict> verdicts)
+    {
+        if (verdicts.Any(v => v.Reason == NoContext))
+            return new(EvaluationRating.Inconclusive, failed: true, NoContext);
+
+        int contradicted = verdicts.Count(v => v.Verdict == ClaimVerdictType.Contradicted);
+        return contradicted == 0
+            ? new(EvaluationRating.Exceptional)
+            : new(EvaluationRating.Unacceptable, failed: true, $"The context contradicts {contradicted} of {verdicts.Count} claims.");
+    }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
 
@@ -60,7 +77,7 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
 
         if (chunks.Length == 0)
             return claims.Select(c => new ClaimVerdict(c, ClaimVerdictType.Unsupported,
-                "No grounding context provided.")).ToList();
+                NoContext)).ToList();
 
         var context = string.Join("\n---\n", chunks);
         var verdicts = new List<ClaimVerdict>();

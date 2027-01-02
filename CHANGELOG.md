@@ -284,6 +284,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **Breaking:** the `MustAlwaysPass` gate of `RunEvals` no longer passes when something failed, so a batch that was green can now report violations. A case whose agent failed and an evaluator that threw count as not passed; evaluators that share a metric name, such as two `Eval.ToolCalled`, are judged separately; evaluators of a case and of its `EvalEnvironment` are covered; and a `TaskOracleEvaluator` must always pass unless its policy says otherwise. A violation says why.
 - `EvaluationReport.PassRate` counts a case whose agent failed as not passed, and `Analyses` has what the dataset's report evaluators found.
 - **Breaking:** live evaluation uses the same rules as a batch: a numeric score passes from 0.5 on, not above 0, and `Latency` and `TurnAutonomy` added for one run are no gate.
+- **Breaking:** `HallucinationEvaluator` passes when no claim is contradicted. It was the wrong way round: an answer whose claims were all supported failed and one whose claims were all contradicted passed. Its score is the same as before, 0 for none. Without grounding documents it does not pass. Its version is 2.0.0, and scores stored before keep their old reading.
 
 ## HPD-Agent 0.9.9 - 2026-12-19
 
