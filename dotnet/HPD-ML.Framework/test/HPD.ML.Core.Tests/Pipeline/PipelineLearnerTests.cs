@@ -506,9 +506,16 @@ public class PipelineLearnerTests
         var cancelling = new LambdaTransform(batch => { if (++mapped == 2) cancel.Cancel(); return batch.Retain(); }, s => s);
         // Three batches of a row each.
         var rows = Table.From(("X", new[] { 1f })).Concat(Table.From(("X", new[] { 2f }))).Concat(Table.From(("X", new[] { 3f })));
+        // One thread: with more, the third batch may be in the making already when the second cancels.
+        // The reader has no token of its own, so only the pipeline's can stop it.
+        var reads = new Spy(input =>
+        {
+            foreach (var batch in input.TrainData.Batches(new() { Threads = 1 }))
+                batch.Dispose();
+        });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => (cancelling | new ShiftByMax()).FitAsync(rows, ct: cancel.Token));
+            () => (cancelling | reads).FitAsync(rows, ct: cancel.Token));
         Assert.Equal(2, mapped);
     }
 
