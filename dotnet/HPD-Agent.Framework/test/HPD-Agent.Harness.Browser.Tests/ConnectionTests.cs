@@ -8,6 +8,16 @@ namespace HPD.Agent.ToolHarness.Browser.Tests;
 
 public class ConnectionTests
 {
+    /// <summary>Firefox prints the whole profile of its own sandbox when it ends. An agent needs how it ended and the last words.</summary>
+    [Fact]
+    public void A_long_reason_is_cut_in_the_middle()
+    {
+        var said = BrowserClient.Lost("Process 'browser' is Failed: exited (code 139): " + new string('x', 5000) + " Segmentation fault: 11").Message;
+        said.Should().Contain("code 139").And.EndWith("Segmentation fault: 11").And.Contain(" … ");
+        said.Length.Should().BeLessThan(1400);
+        BrowserClient.Lost("It was closed.").Message.Should().EndWith("Why: It was closed.");
+    }
+
     private static readonly byte[] None = "{}"u8.ToArray();
 
     [Fact]

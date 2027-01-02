@@ -130,7 +130,8 @@ internal sealed class BrowserClient : IAsyncDisposable
         return new(BrowserWords.FromCdpError(error.GetProperty("code").GetInt32()), $"{method}: {error.GetProperty("message").GetString()}");
     }
 
-    private static BrowserException Lost(string why) => new(Refusal.BrowserLost, $"{Refusal.BrowserLost.Explanation()} Why: {why}");
+    /// <param name="why">With what the browser printed last, which can be long: how it ended stands at the beginning, and the reason mostly at the end.</param>
+    internal static BrowserException Lost(string why) => new(Refusal.BrowserLost, $"{Refusal.BrowserLost.Explanation()} Why: {(why.Length > 1200 ? $"{why[..200]} … {why[^900..]}" : why)}");
 
     public async ValueTask DisposeAsync()
     {
