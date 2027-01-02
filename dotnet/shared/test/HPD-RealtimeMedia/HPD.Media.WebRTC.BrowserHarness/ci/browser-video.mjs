@@ -961,7 +961,7 @@ async function permissionTaken() {
     await call.run('devices', 'change');
     await call.during(1500);
     const life = await call.run('life');
-    const denied = life.marks.filter(([, what]) => what === 'error media_denied').length;
+    const denied = life.marks.filter(([, what]) => what.startsWith('error media_denied ')).length;
     const asked = life.opened.slice(before).filter(([, kind]) => kind === 'video').length;
     bar('the camera\'s permission is taken away', 'one media_denied, getUserMedia is not called again', { denied, asked, marks: life.marks.map(m => m[1]) }, denied === 1 && asked === 0);
     const at = Date.now();
