@@ -78,8 +78,8 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
         ? [.. all.EnumerateArray().Select(static t => new On { Ref = Text(t, "ref"), Role = Text(t, "role"), Name = Text(t, "name"), Text = Text(t, "name") is null ? Text(t, "text") : null })] : null;
 
     /// <summary>The one thing that is meant. What is named by its words may still be on its way.</summary>
-    /// <param name="use">What for: press, write or tick.</param>
-    public async Task<PageFind> ResolveAsync(On on, string use, CancellationToken cancellationToken)
+    /// <param name="use">What for: press, write or tick; null when it is only read.</param>
+    public async Task<PageFind> ResolveAsync(On on, string? use, CancellationToken cancellationToken)
     {
         var began = System.Environment.TickCount64;
         for (var until = began + (long)BrowserTiming.Wait.TotalMilliseconds; ; await Task.Delay(100, cancellationToken).ConfigureAwait(false))

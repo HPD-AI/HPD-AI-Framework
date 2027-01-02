@@ -91,10 +91,10 @@ jobs:
           HPD_TEST_BROWSER_IMAGE: hpd-test-browser
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests|FullyQualifiedName~CollectTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 73 ] || { echo "::error::not the 73 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 78 ] || { echo "::error::not the 78 tests that run here"; exit 1; }
           exit "$exit_code"
 
   windows:
@@ -121,6 +121,17 @@ jobs:
           $shell = ((npx --yes '@puppeteer/browsers@2' install chrome-headless-shell@stable --platform win64 --path "$env:RUNNER_TEMP\b") | Select-Object -Last 1) -replace '^\S+ ', ''
           # Copied, so that it gets the rights of Program Files, which a sandbox can read.
           Copy-Item -Recurse (Split-Path $shell) "$env:ProgramFiles\chrome-headless-shell"
+      # For now: Edge ends by itself after about 75 seconds here, in a check of its own. This finds the switch for it.
+      - name: What Edge calls its check
+        if: matrix.machine == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem 'C:\Program Files (x86)\Microsoft\Edge\Application\*\msedge.dll' | Select-Object -Last 1
+          $dll.FullName; $dll.Length
+          $bytes = [IO.File]::ReadAllBytes($dll.FullName)
+          foreach ($how in [Text.Encoding]::Latin1, [Text.Encoding]::Unicode) {
+            [regex]::Matches($how.GetString($bytes), '[\x20-\x7e]*[Hh]ijack[\x20-\x7e]*') | ForEach-Object { if ($_.Value.Length -gt 200) { $_.Value.Substring(0, 200) } else { $_.Value } } | Sort-Object -Unique
+          }
       - name: Live tests
         env:
           HPD_TEST_CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe
@@ -130,15 +141,23 @@ jobs:
           HPD_TEST_FIREFOX: C:\Program Files\Mozilla Firefox\firefox.exe
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests|FullyQualifiedName~CollectTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           # With containers Firefox starts, headless and with a window, in place of saying why it does not.
-          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 56 || echo 43)
+          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 61 || echo 46)
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = "$expected" ] || { echo "::error::not the $expected tests that run here"; exit 1; }
           exit "$exit_code"
 
   macos:
+    strategy:
+      fail-fast: false
+      # Its machines are slow, so two of them share the work.
+      matrix:
+        include:
+          - { part: steps, tests: 'FullyQualifiedName~Tests.ActTests|FullyQualifiedName~CollectTests', expected: 12 }
+          - { part: pages, tests: 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests', expected: 61 }
+    name: macos (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 30
     defaults:
@@ -163,14 +182,14 @@ jobs:
           HPD_TEST_FIREFOX: /Applications/Firefox.app/Contents/MacOS/firefox
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter '${{ matrix.tests }}' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 68 ] || { echo "::error::not the 68 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = ${{ matrix.expected }} ] || { echo "::error::not the ${{ matrix.expected }} tests that run here"; exit 1; }
           exit "$exit_code"
       # A browser has sockets in folders of its own. Nobody else's may get there.
       - name: The sandbox around it
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'pages' }}
         working-directory: dotnet/HPD-Environment.Framework
         run: |
           dotnet run --file src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs -- --output-root src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack

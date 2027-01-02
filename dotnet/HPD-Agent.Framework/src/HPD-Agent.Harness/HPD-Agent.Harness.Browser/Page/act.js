@@ -370,7 +370,8 @@
   }
 
   /** How long the page has stood still since the step, in ms, and whether it is there. */
-  const quiet = () => { take(observer.takeRecords()); return { quiet: Math.round(performance.now() - lastChange), loading: document.readyState === 'loading', state: document.readyState, next: kit.next() }; };
+  // Not before a timer has come: Firefox answers while a dialog of the page holds its script, and has not always told of the dialog by then. Its timers stand still.
+  const quiet = async () => { await new Promise(done => setTimeout(done, 0)); take(observer.takeRecords()); return { quiet: Math.round(performance.now() - lastChange), loading: document.readyState === 'loading', state: document.readyState, next: kit.next() }; };
 
   /**
    * What came of it. words: how much that can be read is different. looks: how many elements changed without that. On a page that is new, what ticks slowly is told apart by looking on for a

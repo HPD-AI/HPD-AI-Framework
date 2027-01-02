@@ -331,8 +331,9 @@ actions:
     bidi:
       steps:
         - { harness: allowed_url }
-        - { send: browsingContext.create, params: { type: tab, userContext: $context } }
+        - { send: browsingContext.create, params: { type: window, userContext: $context } }
         - { uses: navigate, if: has_address }
+      note: "A window of its own: of a window Firefox draws only the tab in front, and the page of one behind it does not scroll. So conversations would stop each other."
   close_tab:
     access: page
     note: "Neither side asks the page's 'leave this page?' question. The browser is kept open by an empty tab of ours: closing the last one may end it."

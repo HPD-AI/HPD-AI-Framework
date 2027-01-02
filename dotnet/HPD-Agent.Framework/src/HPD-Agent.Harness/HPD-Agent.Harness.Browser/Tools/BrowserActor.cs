@@ -22,6 +22,9 @@ internal sealed record ActOptions
     /// <summary>How many pictures the model is sent; null when it is to get none.</summary>
     public int? Pictures { get; init; }
 
+    /// <summary>How long a collect step goes on, without the time in which a person is asked.</summary>
+    public TimeSpan Collects { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>What raw commands may touch.</summary>
     public Func<AccessClass, bool> Allowed { get; init; } = static c => c is AccessClass.Page or AccessClass.Capture;
 }
@@ -74,7 +77,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
             foreach (var asking in conversation.Tabs)
                 if (asking.Dialog is { IsCompletedSuccessfully: true, Result: var asks }) _notes.Add(new(NoteKinds.PageAsks, asks.Told(asking.Name)));
             if (conversation.Current is { } now) _notes.AddRange(now.Traffic.Telling(page?.Address));
-            var (view, drawn) = await ViewAsync(cancellationToken).ConfigureAwait(false);
+            var (view, drawn) = await ViewAsync([.. answers.SelectMany(static a => a.Told ?? []).Select(static r => r.On?.Ref).OfType<string>()], cancellationToken).ConfigureAwait(false);
             var taken = await TakenAsync(view, drawn, cancellationToken).ConfigureAwait(false);
             var result = new BrowserActResult { Ok = ok, Steps = answers, Error = error, Page = page, Tabs = tabs, View = view, Picture = taken?.Result.Got, Taken = taken, Notes = _notes.Count > 0 ? _notes : null };
             await ToldAsync(result, cancellationToken).ConfigureAwait(false);
@@ -106,12 +109,12 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
     }
 
     /// <summary>What the tab shows, as far as it is new to the agent. After a refusal too, so that nobody has to look.</summary>
-    private async Task<(string? Text, int Drawn)> ViewAsync(CancellationToken cancellationToken)
+    private async Task<(string? Text, int Drawn)> ViewAsync(HashSet<string> told, CancellationToken cancellationToken)
     {
         if (conversation.Current is not { } tab || tab == _silent || tab.Dialog.IsCompletedSuccessfully) return (null, 0);
         try
         {
-            var (view, text) = await new PageShower(Actor(tab), tab).ShowAsync(answer: options.Answer, stands: options.Stands, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var (view, text) = await new PageShower(Actor(tab), tab).ShowAsync(answer: options.Answer, stands: options.Stands, told: told, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (view.Behind) _notes.Add(new(NoteKinds.Warning, "A dialog of the page is open, and only that is shown. The page behind it cannot be used until it is closed."));
             return (text, view.Drawn);
         }
@@ -154,9 +157,9 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
 
     private async Task<StepAnswer> OneAsync(BrowserStep step, CancellationToken cancellationToken)
     {
-        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or DragStep or AnswerDialogStep or ScriptStep or RawStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
+        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or DragStep or AnswerDialogStep or ScriptStep or RawStep or CollectStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
         var name = BrowserToolHarness.NameOf(step);
-        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, DragStep s => s.On, _ => null };
+        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, DragStep s => s.On, CollectStep s => s.More ?? s.On, _ => null };
         try
         {
             var tab = conversation.TabNamed(TabOf(step));
@@ -220,6 +223,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
                 ClickStep s => await ClickAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 FillStep s => await FillAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 TypeStep s => await TypeAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                CollectStep s => await CollectAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 CloseTabStep => await CloseAsync(actor, cancellationToken).ConfigureAwait(false),
                 AnswerDialogStep s => await DialogAsync(tab, s, cancellationToken).ConfigureAwait(false),
                 HoverStep s => await HoverAsync(actor, s, cancellationToken).ConfigureAwait(false),
@@ -765,6 +769,16 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         var value = await actor.ScriptAsync(step.Code, inside ?? thing?.Place ?? new(actor.Tab.Id), inside is null ? thing : null, cancellationToken).ConfigureAwait(false);
         await ComesAsync(actor, mark, null, cancellationToken, look: false).ConfigureAwait(false);
         return new() { On = thing?.On, Effect = Effects.Unverifiable, Got = value.ValueKind == System.Text.Json.JsonValueKind.Undefined ? null : RawCommands.Shown(value, _notes) };
+    }
+
+    // ------------------------------------------------------------------ collect
+
+    private async Task<StepAnswer> CollectAsync(PageActor actor, CollectStep step, CancellationToken cancellationToken)
+    {
+        var answer = await new Collector(conversation, actor, _notes, options, (thing, strict) => PressAsync(actor, thing, "left", 1, KeyModifiers.None, strict, cancellationToken),
+            () => AlertAsync(actor.Tab, cancellationToken)).RunAsync(step, cancellationToken).ConfigureAwait(false);
+        if (answer.Error?.Code == Refusal.DeliveryUncertain.Token()) _silent = actor.Tab;
+        return answer;
     }
 
     // ------------------------------------------------------------------ send

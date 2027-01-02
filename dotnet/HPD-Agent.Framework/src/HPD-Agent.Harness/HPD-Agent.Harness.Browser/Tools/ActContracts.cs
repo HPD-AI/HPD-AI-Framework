@@ -237,6 +237,10 @@ public sealed record StepAnswer
     public int? Total { get; init; }
     /// <summary>Where to go on, as <c>from</c>. Absent: that was the end.</summary>
     public int? Next { get; init; }
+    /// <summary>For programs: all rows that <c>collect</c> has, from <c>from</c> on. <see cref="Got"/> has as many of them as a model is shown.</summary>
+    [JsonIgnore] public Rows? Collected { get; init; }
+    /// <summary>The rows that are in <see cref="Got"/>, which the view then leaves out.</summary>
+    [JsonIgnore] internal IReadOnlyList<Row>? Told { get; init; }
     /// <summary>Why the list ended here. Only the step that ended it has one.</summary>
     public BrowserError? Error { get; init; }
 }
