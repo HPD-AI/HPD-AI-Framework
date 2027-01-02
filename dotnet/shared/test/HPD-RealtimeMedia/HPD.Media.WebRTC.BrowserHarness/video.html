@@ -327,7 +327,7 @@
           on: {
             state: value => { events.push(`state ${value}`); mark('state', value); },
             track: onTrack,
-            error: e => { events.push(`error ${e.reason}`); mark('error', e.reason); },
+            error: e => { events.push(`error ${e.reason}`); mark('error', e.reason, String(e.message).slice(0, 200)); },
             local: e => mark('local', e.kind, e.stream ? 'on' : 'off'),
             restarted: () => mark('restarted'),
             playback: value => mark('playback', value),

@@ -795,7 +795,7 @@ test('what the page set on its senders goes on with the new connection, and what
   const cameraOf = one => one.getTransceivers().find(t => t.receiver.track.kind === 'video').sender;
   const parameters = cameraOf(call.peerConnection).getParameters();
   parameters.degradationPreference = 'maintain-resolution';
-  Object.assign(parameters.encodings[0], { maxBitrate: 900_000, scaleResolutionDownBy: 4, maxFramerate: 5, active: false });
+  Object.assign(parameters.encodings[0], { maxBitrate: 900_000, scaleResolutionDownBy: 4, maxFramerate: 5, active: false, ssrc: 1234 });
   await cameraOf(call.peerConnection).setParameters(parameters);
   pc().setConnectionState('connected');
   for (let i = 0; i < 2; i++) {

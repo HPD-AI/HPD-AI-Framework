@@ -1148,7 +1148,12 @@ export class RealtimeCall {
       if (!encoding) {
         continue;
       }
-      const { active: _active, scaleResolutionDownBy: _scale, maxFramerate: _rate, ...own } = encoding;
+      // Not the size, the frame rate and the pause, which the server asks for; nor what a browser only reports, such as the
+      // `ssrc` of Safari, which it refuses in a new section.
+      const own: RTCRtpEncodingParameters = {};
+      if (encoding.maxBitrate !== undefined) own.maxBitrate = encoding.maxBitrate;
+      if (encoding.priority !== undefined) own.priority = encoding.priority;
+      if (encoding.networkPriority !== undefined) own.networkPriority = encoding.networkPriority;
       this.settings.set(kind, { encoding: own, degradationPreference: parameters!.degradationPreference });
     }
   }

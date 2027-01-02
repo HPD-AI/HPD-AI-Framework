@@ -280,6 +280,8 @@ export class FakePeerConnection extends EventTarget {
   getTransceivers() { return [...this.transceivers]; }
 
   addTransceiver(trackOrKind, init) {
+    // As Safari, which reports an encoding's ssrc and refuses it here.
+    if (init?.sendEncodings?.some(encoding => 'ssrc' in encoding)) throw Object.assign(new Error('unsupported parameter'), { name: 'OperationError' });
     const transceiver = new FakeTransceiver(trackOrKind, init);
     this.transceivers.push(transceiver);
     return transceiver;
