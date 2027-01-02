@@ -295,6 +295,13 @@ internal sealed class Assembly(IReadOnlyDictionary<int, ChunkDecoder> chunks, in
     {
         // Only a decimal is a number in a byte array.
         int present = leaf.Width > 0 ? chunk.Fixed.Count / leaf.Width : chunk.Ends.Count;
+        if (leaf.Width > 0 && Whole(there, vectors, present, count, type) is { } whole)
+        {
+            // Nothing is missing: the values go straight to where they stay, with no copy between.
+            using var direct = new ColumnWriter<T>(type, vectors.IsEmpty ? count : vectors.Length, Pool);
+            Convert(leaf, from, chunk.Fixed.Written, direct.AppendSpan(whole));
+            return direct.Finish();
+        }
         var values = memory.Rent<T>(present);
         if (leaf.Width > 0)
             Convert(leaf, from, chunk.Fixed.Written, values.AsSpan(0, present));
@@ -337,6 +344,23 @@ internal sealed class Assembly(IReadOnlyDictionary<int, ChunkDecoder> chunks, in
                     writer.SetMissing(start + i);
         }
         return writer.Finish();
+    }
+
+    // The number of values to write, where every place has one; null where some are missing or too few.
+    private static int? Whole(bool[] there, ReadOnlySpan<int> vectors, int present, int count, DataType type)
+    {
+        long places = count;
+        if (type.Kind == DataKind.Vector)
+        {
+            places = 0;
+            foreach (int length in vectors)
+            {
+                if (length < 0)
+                    return null;
+                places += length;
+            }
+        }
+        return places == present && !there.AsSpan(0, present).Contains(false) ? present : null;
     }
 
     /// <summary>The stored bytes of values of type <paramref name="from"/> as the wider <typeparamref name="T"/>.</summary>

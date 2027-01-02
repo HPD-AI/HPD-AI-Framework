@@ -65,10 +65,18 @@ public sealed class BatchPool
     /// <returns>
     /// The registration: dispose it to end it. The pool does not keep it alive, so keep it as long as what it registers.
     /// </returns>
-    public IDisposable WhenShort(Func<long, long> giveBack)
+    public IDisposable WhenShort(Func<long, long> giveBack) => Register(giveBack, last: false);
+
+    /// <summary>
+    /// As <see cref="WhenShort"/>, for what is asked only after all others: what is dearer to do without than a cache or
+    /// blocks read ahead.
+    /// </summary>
+    internal IDisposable WhenShortLast(Func<long, long> giveBack) => Register(giveBack, last: true);
+
+    private IDisposable Register(Func<long, long> giveBack, bool last)
     {
         ArgumentNullException.ThrowIfNull(giveBack);
-        var holder = new Holder(this, giveBack);
+        var holder = new Holder(this, giveBack, last);
         lock (_gate)
         {
             _holders.RemoveAll(h => !h.TryGetTarget(out _));
@@ -95,7 +103,7 @@ public sealed class BatchPool
             return false;
         Holder[] holders;
         lock (_gate)
-            holders = [.. _holders.Select(h => h.TryGetTarget(out var holder) ? holder : null).OfType<Holder>()];
+            holders = [.. _holders.Select(h => h.TryGetTarget(out var holder) ? holder : null).OfType<Holder>().OrderBy(h => h.Last)];
         _asking = true;
         try
         {
@@ -113,9 +121,10 @@ public sealed class BatchPool
         }
     }
 
-    private sealed class Holder(BatchPool pool, Func<long, long> giveBack) : IDisposable
+    private sealed class Holder(BatchPool pool, Func<long, long> giveBack, bool last) : IDisposable
     {
         public Func<long, long> GiveBack => giveBack;
+        public bool Last => last;
 
         public void Dispose()
         {
@@ -151,7 +160,9 @@ public sealed class BatchPool
     {
         if (bytes > 1 << 30)
             throw new InvalidOperationException($"One block of a batch would need {bytes:N0} bytes; the most is {1 << 30:N0}. Use smaller batches.");
-        int size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(bytes, Alignment));
+        // Sizes of eight steps between the powers of two: few enough to be reused, and at most an eighth unused.
+        long step = Math.Max((long)BitOperations.RoundUpToPowerOf2((uint)Math.Max(bytes, Alignment)) / 16, Alignment);
+        int size = (int)((Math.Max(bytes, Alignment) + step - 1) / step * step);
         if (!TryTake(size))
             throw Exceeded(size);
         byte[]? memory = null;

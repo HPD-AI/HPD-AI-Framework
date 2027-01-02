@@ -113,6 +113,16 @@ internal sealed class TrainingRows<TLabel> : IDisposable where TLabel : unmanage
 
         var values = new List<float[]>();
         var answers = new List<TLabel[]>();
+        // Holding rows only saves reading them again: they are let go when reading needs the room.
+        int dropped = 0;
+        using var shortage = _pool.WhenShortLast(_ =>
+        {
+            if (Interlocked.Exchange(ref dropped, 1) != 0)
+                return 0;
+            long held = _reservation.Bytes;
+            _reservation.Dispose();
+            return held;
+        });
         var starts = new List<long>();
         bool holding = hold;
         long count = 0, bytes = 0, most = AllRows.Most(_pool);
@@ -128,7 +138,7 @@ internal sealed class TrainingRows<TLabel> : IDisposable where TLabel : unmanage
             if (count + batch.Rows > int.MaxValue)
                 throw new InvalidOperationException($"There are more than {int.MaxValue:N0} rows. Train on a part of the rows.");
             check?.Invoke(new(matrix.Values, 0, labels, 0, (int)count, batch.Rows, matrix.Width), batch);
-            if (holding)
+            if (holding && Volatile.Read(ref dropped) == 0)
             {
                 long more = batch.Rows * (matrix.Width * (long)sizeof(float) + Unsafe.SizeOf<TLabel>() + bytesPerRow);
                 bytes += more;
@@ -138,15 +148,23 @@ internal sealed class TrainingRows<TLabel> : IDisposable where TLabel : unmanage
                     values.Add(matrix.Values);
                     answers.Add(labels);
                 }
-                else
-                {
-                    values.Clear();
-                    answers.Clear();
-                    _reservation.Dispose();
-                }
+            }
+            if (holding && Volatile.Read(ref dropped) != 0)
+                holding = false;
+            if (!holding)
+            {
+                values.Clear();
+                answers.Clear();
+                _reservation.Dispose();
             }
             count += batch.Rows;
         }, pool: _pool, ct: _ct);
+        // From here on they stay.
+        shortage.Dispose();
+        if (holding && Volatile.Read(ref dropped) != 0)
+            holding = false;
+        if (!holding)
+            _reservation.Dispose();
 
         Count = (int)_passes.Rows;
         Width = width ?? 0;
@@ -326,7 +344,8 @@ internal sealed class TrainingRows<TLabel> : IDisposable where TLabel : unmanage
             yield break;
         }
 
-        var reader = _passes.Shuffled(random.Next(), RowsAtOnce);
+        // Rows that are held are not read again: a pass then only says which rows come, by the narrowest column.
+        var reader = _passes.Shuffled(random.Next(), RowsAtOnce, columns: Features is null ? null : [_label ?? _features]);
         try
         {
             int[] slots = [.. Enumerable.Range(0, RowsAtOnce)], ordinals = new int[RowsAtOnce];
@@ -345,7 +364,7 @@ internal sealed class TrainingRows<TLabel> : IDisposable where TLabel : unmanage
                 {
                     var batch = placed.Batches[placed.Of[i]];
                     int row = placed.Rows[i];
-                    ordinals[i] = checked((int)(_starts[batch.Sequence] + row));
+                    ordinals[i] = checked((int)(_starts[batch.Sequence] + placed.Original[i]));
                     if (Features is not null)
                         continue;
                     var (from, answers) = converted[placed.Of[i]] ??= Convert(batch);

@@ -251,14 +251,13 @@ internal sealed class ParquetScan : ScanNode
             if (filters.Any(f => !ParquetPlanner.MayMatch(f, name => Bounds(group, name))))
                 (count, selection) = (0, []);
 
-            using var memory = new ReadMemory(pool, _options.MaxRowGroupBytes);
             foreach (var condition in filters)
             {
                 if (count == 0)
                     break;
                 string[] names = [.. condition.ColumnNames];
                 int[] places = [.. names.Select(_schema.IndexOf)];
-                await Decode(group, places, selection, count, decoded, memory, ct).ConfigureAwait(false);
+                await Decode(group, places, selection, count, decoded, pool, ct).ConfigureAwait(false);
 
                 int[] kept = new int[count];
                 int keep = 0;
@@ -288,7 +287,7 @@ internal sealed class ParquetScan : ScanNode
             }
 
             if (count > 0)
-                await Decode(group, columns, selection, count, decoded, memory, ct).ConfigureAwait(false);
+                await Decode(group, columns, selection, count, decoded, pool, ct).ConfigureAwait(false);
 
             var data = new ColumnData[columns.Count];
             try
@@ -327,9 +326,12 @@ internal sealed class ParquetScan : ScanNode
         }
     }
 
-    /// <summary>Adds to <paramref name="decoded"/> those of these columns that it lacks, fetched with one read.</summary>
+    /// <summary>
+    /// Adds to <paramref name="decoded"/> those of these columns that it lacks, fetched with one read. One column after
+    /// another is decoded and put together, and what that took is given back before the next.
+    /// </summary>
     private async ValueTask Decode(Group group, IReadOnlyList<int> columns, int[]? selection, int count,
-        Dictionary<int, ColumnData> decoded, ReadMemory memory, CancellationToken ct)
+        Dictionary<int, ColumnData> decoded, BatchPool pool, CancellationToken ct)
     {
         int rows = (int)group.Metadata.Rows;
         var nodes = _columns[group.File];
@@ -353,42 +355,47 @@ internal sealed class ParquetScan : ScanNode
                 ParquetPlanner.UnderstatesSizes(group.File.Metadata.CreatedBy));
         }
 
+        using var fetched = new ReadMemory(pool, _options.MaxRowGroupBytes);
         var (fetch, places) = ParquetPlanner.Join(ranges);
-        var buffers = fetch.Select(range => (Memory<byte>)memory.Rent<byte>(range.Length).AsMemory(0, range.Length)).ToArray();
+        var buffers = fetch.Select(range => (Memory<byte>)fetched.Rent<byte>(range.Length).AsMemory(0, range.Length)).ToArray();
         if (fetch.Count > 0)
             await group.File.Source.ReadAsync(fetch, buffers, ct).ConfigureAwait(false);
 
-        var chunks = new Dictionary<int, ChunkDecoder>();
-        for (int i = 0; i < leaves.Length; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var leaf = leaves[i].Leaf!;
-            var chunk = group.Metadata.Columns[leaf.Column];
-            // A column of text by itself may stay codes; one inside a list or struct is made plain.
-            bool keep = leaves[i].Type.Kind is DataKind.Text or DataKind.Bytes && missing.Any(c => nodes[c] == leaves[i]);
-            var decoder = chunks[leaf.Column] = new(leaf, chunk.Codec, _options, memory, keep);
-            try
-            {
-                decoder.Decode(buffers[places[i].Range].Slice(places[i].Start, ranges[i].Length), chunk.Values, rows, selection, ranges[i].Start);
-            }
-            catch (InvalidDataException error)
-            {
-                var column = _schema[missing.First(c => nodes[c]?.Leaves.Any(l => l.Leaf!.Column == leaf.Column) == true)].Name;
-                var within = column == leaves[i].Name ? "" : $" (its field '{leaves[i].Name}')";
-                throw new InvalidDataException($"Column '{column}'{within}: {error.Message}", error);
-            }
-            catch (NotSupportedException error)
-            {
-                throw new NotSupportedException($"'{group.File.Source.Name}', column '{leaves[i].Name}': {error.Message}", error);
-            }
-        }
-
-        var assembly = new Assembly(chunks, count, memory);
+        int first = 0;                                  // the leaves of a column follow one another
         foreach (int c in missing)
         {
+            using var memory = new ReadMemory(pool, _options.MaxRowGroupBytes);
+            var chunks = new Dictionary<int, ChunkDecoder>();
+            var node = nodes[c];
+            foreach (var wanted in node?.Leaves ?? [])
+            {
+                int i = first;
+                while (leaves[i].Leaf!.Column != wanted.Leaf!.Column)
+                    i++;
+                ct.ThrowIfCancellationRequested();
+                var leaf = leaves[i].Leaf!;
+                var chunk = group.Metadata.Columns[leaf.Column];
+                // A column of text by itself may stay codes; one inside a list or struct is made plain.
+                bool keep = leaves[i].Type.Kind is DataKind.Text or DataKind.Bytes && node == leaves[i];
+                var decoder = chunks[leaf.Column] = new(leaf, chunk.Codec, _options, memory, keep);
+                try
+                {
+                    decoder.Decode(buffers[places[i].Range].Slice(places[i].Start, ranges[i].Length), chunk.Values, rows, selection, ranges[i].Start);
+                }
+                catch (InvalidDataException error)
+                {
+                    var column = _schema[c].Name;
+                    var within = column == leaves[i].Name ? "" : $" (its field '{leaves[i].Name}')";
+                    throw new InvalidDataException($"Column '{column}'{within}: {error.Message}", error);
+                }
+                catch (NotSupportedException error)
+                {
+                    throw new NotSupportedException($"'{group.File.Source.Name}', column '{leaves[i].Name}': {error.Message}", error);
+                }
+            }
             try
             {
-                decoded[c] = nodes[c] is { } node ? assembly.Column(node, _schema[c].Type) : Assembly.Missing(_schema[c].Type, count, memory.Pool);
+                decoded[c] = node is not null ? new Assembly(chunks, count, memory).Column(node, _schema[c].Type) : Assembly.Missing(_schema[c].Type, count, pool);
             }
             catch (Exception error) when (error is InvalidDataException or ArgumentException or OverflowException)
             {

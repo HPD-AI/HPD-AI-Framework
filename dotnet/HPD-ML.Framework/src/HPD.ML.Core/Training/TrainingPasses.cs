@@ -159,9 +159,11 @@ internal sealed class TrainingPasses : IDisposable
         if (_spill is null && !_blocks.IsImmediate)
             _blocks.Keep(most, _pool);
         int[] columns = [.. Enumerable.Range(0, _blocks.Schema.Count)];
-        int ahead = _blocks.IsImmediate ? 1 : Math.Clamp(Environment.ProcessorCount, 1, 32);
+        // One block alone first; then as many at once as there are cores and plenty of room for, with what reading
+        // takes beside its result. So a tight budget is not run short by the number of cores.
+        int cores = _blocks.IsImmediate ? 1 : Math.Clamp(Environment.ProcessorCount, 1, 32), ahead = 1;
         using var hash = fingerprint is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var loading = new Queue<Task<(ColumnBatch Batch, int[]? Kept)>>();
+        var loading = new Queue<(int Block, Task<(ColumnBatch Batch, int[]? Kept)> Task)>();
         long rows = 0, bytes = 0;
         try
         {
@@ -171,9 +173,22 @@ internal sealed class TrainingPasses : IDisposable
                 for (; next < _blocks.BlockCount && loading.Count < ahead; next++)
                 {
                     int at = next;
-                    loading.Enqueue(ahead == 1 ? Load(at) : Task.Run(() => Load(at), ct));
+                    loading.Enqueue((at, ahead == 1 ? Load(at) : Task.Run(() => Load(at), ct)));
                 }
-                var (batch, kept) = await loading.Dequeue().ConfigureAwait(false);
+                var (_, task) = loading.Dequeue();
+                ColumnBatch batch;
+                try
+                {
+                    (batch, _) = await task.ConfigureAwait(false);
+                }
+                // Several read at once may not fit where one does.
+                catch (MemoryBudgetException) when (loading.Count > 0)
+                {
+                    cores = ahead = 1;
+                    await Drop().ConfigureAwait(false);
+                    next = block + 1;
+                    (batch, _) = await Load(block).ConfigureAwait(false);
+                }
                 using (batch)
                 {
                     check?.Invoke(batch);
@@ -182,18 +197,15 @@ internal sealed class TrainingPasses : IDisposable
                     foreach (var total in totals)
                         total.Update(batch);
                     rows += batch.Rows;
-                    bytes += Bytes(batch);
+                    long size = Bytes(batch);
+                    bytes += size;
+                    ahead = (int)Math.Clamp((_pool.Budget - _pool.Used) / (8 * Math.Max(size, 1)), 1, cores);
                 }
             }
         }
         finally
         {
-            foreach (var task in loading)
-            {
-                await ((Task)task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                if (task.IsCompletedSuccessfully)
-                    task.Result.Batch.Dispose();
-            }
+            await Drop().ConfigureAwait(false);
         }
 
         Rows = rows;
@@ -214,6 +226,16 @@ internal sealed class TrainingPasses : IDisposable
         Layout = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(layout.ToString())));
 
         Task<(ColumnBatch, int[]?)> Load(int block) => _blocks.ReadKeptAsync(block, columns, [], _pool, ct).AsTask();
+
+        async Task Drop()
+        {
+            while (loading.TryDequeue(out var one))
+            {
+                await ((Task)one.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (one.Task.IsCompletedSuccessfully)
+                    one.Task.Result.Batch.Dispose();
+            }
+        }
     }
 
     private static long Bytes(ColumnBatch batch)
@@ -233,8 +255,9 @@ internal sealed class TrainingPasses : IDisposable
     /// <paramref name="batchRows"/>, the last may be smaller. Read it with <see cref="Next"/>.
     /// </summary>
     /// <param name="from">Where an earlier such pass was, to go on from there.</param>
-    public PlanReader Shuffled(int seed, int batchRows, ReadPosition? from = null)
-        => Open(batchRows, Window is { } window ? Order.Shuffled(seed, 0, checked((int)window)) : Order.FullShuffle(seed), from);
+    /// <param name="columns">Fewer columns, for a pass that has the values of the others already; the order is the same.</param>
+    public PlanReader Shuffled(int seed, int batchRows, ReadPosition? from = null, IReadOnlyList<string>? columns = null)
+        => Open(batchRows, Window is { } window ? Order.Shuffled(seed, 0, checked((int)window)) : Order.FullShuffle(seed), from, columns);
 
     /// <summary>A pass over the rows in their own order.</summary>
     public PlanReader Stored(int batchRows) => Open(batchRows, Order.Stored, null);
@@ -260,8 +283,8 @@ internal sealed class TrainingPasses : IDisposable
         }
     }
 
-    private PlanReader Open(int batchRows, Order order, ReadPosition? from)
-        => (PlanReader)_blocks.Read(new() { Order = order, BatchRows = batchRows, BatchBytes = long.MaxValue, From = from, Pool = _pool });
+    private PlanReader Open(int batchRows, Order order, ReadPosition? from, IReadOnlyList<string>? columns = null)
+        => (PlanReader)_blocks.Read(new() { Order = order, BatchRows = batchRows, BatchBytes = long.MaxValue, From = from, Pool = _pool, Columns = columns });
 
     /// <summary>Where the rows of the next batch of a pass are, or null at its end. They last until the next call.</summary>
     public PlanReader.PlacedRows? Next(PlanReader reader, CancellationToken ct = default)

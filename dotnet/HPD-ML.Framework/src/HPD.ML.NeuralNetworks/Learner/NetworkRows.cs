@@ -105,7 +105,7 @@ internal sealed class NetworkRows : IDisposable
             late |= bound[i].HasLarge;
         }
         if (late)
-            Load(count, i => (rows.Batches[rows.Of[i]], bound[i], at[i]));
+            Load(count, i => (rows.Batches[rows.Of[i]], bound[i], at[i], rows.Original[i]));
 
         var features = _signature.Features;
         var widths = new int[features.Length];
@@ -191,7 +191,7 @@ internal sealed class NetworkRows : IDisposable
             _ct.ThrowIfCancellationRequested();
             int count = Math.Min(256, batch.Rows - start);
             if (bound.HasLarge)
-                Load(count, i => (batch, bound, start + i));
+                Load(count, i => (batch, bound, start + i, start + i));
             for (int row = start; row < start + count; row++)
             {
                 foreach (var column in bound.Parts)
@@ -228,17 +228,18 @@ internal sealed class NetworkRows : IDisposable
     }
 
     // Large values are read on several cores, unless they are still here, and are checked as they come.
-    private void Load(int count, Func<int, (ColumnBatch Batch, Bound Bound, int Row)> at)
+    // Row is the place in the batch, and Of the row of its block, which is what a value stays by.
+    private void Load(int count, Func<int, (ColumnBatch Batch, Bound Bound, int Row, int Of)> at)
     {
         var failed = Cores.ForEach(count, i =>
         {
-            var (batch, bound, row) = at(i);
+            var (batch, bound, row, of) = at(i);
             for (int f = 0; f < bound.Parts.Length; f++)
             {
                 var column = bound.Parts[f];
                 if (!column.IsLarge)
                     continue;
-                var key = (batch.Sequence, row, f);
+                var key = (batch.Sequence, of, f);
                 if (_kept.TryGetValue(key, out var kept))
                 {
                     column.Put(row, kept);

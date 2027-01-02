@@ -1,5 +1,6 @@
 namespace HPD.ML.Core;
 
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
 
@@ -24,8 +25,12 @@ internal sealed class PlanReader : IBatchReader
     private readonly int[] _blocks = [];                // the source's blocks in the order of reading
     private readonly long[] _starts = [0];              // the rows before each of them in that order
     private readonly long _window;                      // 0 where each block is a window of its own
-    private readonly Dictionary<int, Task<(ColumnBatch Batch, int[]? Rows)>> _loading = [];
-    private readonly HashSet<int> _ahead = [];          // of those, the ones read before they were needed
+    private readonly Dictionary<int, Task<(ColumnBatch Batch, int[]? Rows)>> _loading = [];   // those needed
+    // Those read before they are needed, which are given up when the pool is short of memory.
+    private readonly ConcurrentDictionary<int, Task<(ColumnBatch Batch, int[]? Rows)>> _ahead = new(concurrencyLevel: 1, capacity: 0);
+    private readonly IDisposable? _shortage;
+    private volatile bool _tight;                       // once short of memory: one block at a time, and none ahead
+    private double _rowBytes;                           // of the pool's memory, in the blocks read last
 
     // A source that is a stream.
     private readonly StreamNode? _stream;
@@ -97,6 +102,8 @@ internal sealed class PlanReader : IBatchReader
                 _ => 0
             };
             _data = SeededRandom.Key(_identity, (ulong)_starts[^1], (ulong)order.Kind, (ulong)order.Seed, (ulong)order.Epoch, (ulong)_window);
+            if (!_scan.IsImmediate || _chain.HasSteps)
+                _shortage = _pool.WhenShort(_ => GiveUpAhead());
         }
 
         // The default position is the start, which a reader that has not prepared its data gives.
@@ -166,6 +173,7 @@ internal sealed class PlanReader : IBatchReader
         var batches = pieces is [var only] ? only.Batches : [.. pieces.SelectMany(p => p.Batches)];
         var of = new int[mine.Sum(r => r.Count)];
         var rows = new int[of.Length];
+        var original = pieces.Exists(p => p.Original is not null) ? new int[of.Length] : rows;
         int i = 0, offset = 0;
         foreach (var piece in pieces)
         {
@@ -175,13 +183,15 @@ internal sealed class PlanReader : IBatchReader
                     continue;
                 for (int at = run.From; at < run.From + run.Count; at++, i++)
                 {
-                    (int batch, rows[i]) = piece.Place(piece.Rows?[at] ?? at);
+                    long row = piece.Rows?[at] ?? at;
+                    (int batch, rows[i]) = piece.Place(row);
                     of[i] = offset + batch;
+                    original[i] = piece.Original?[row] ?? rows[i];
                 }
             }
             offset += piece.Batches.Length;
         }
-        return new(batches, of, rows);
+        return new(batches, of, rows, original);
     }
 
     /// <summary>Lets go of what the step before this one needed.</summary>
@@ -208,7 +218,7 @@ internal sealed class PlanReader : IBatchReader
             if (_piece is null || _piece.At >= _piece.Count)
             {
                 if (_piece is not null)
-                    _used.Add(_piece);
+                    _used.Add(_window > 0 ? Compact(_piece) : _piece);
                 _piece = null;
                 _piece = await NextPiece(ct).ConfigureAwait(false);
                 if (_piece is null)
@@ -249,6 +259,69 @@ internal sealed class PlanReader : IBatchReader
         _step.Clear();                                  // the caller has the runs; Finish frees their pieces
         _stepRows = _chunkRows = _chunkBytes = 0;
         return mine;
+    }
+
+    /// <summary>
+    /// A step that goes on into the next window has rows of this one. They are copied out, so that two windows are not
+    /// held at once: gives a piece of only those rows, and lets the window go.
+    /// </summary>
+    private Piece Compact(Piece piece)
+    {
+        var chosen = piece.Batches.Select(_ => new List<int>()).ToArray();
+        var places = new List<(int Batch, int At)>();   // of each row taken: its batch, and its place in that
+        var orders = new List<long>();
+        var runs = new List<(List<Run> Chunk, int Run, int From)>();
+        foreach (var chunk in _step)
+            for (int r = 0; r < chunk.Count; r++)
+            {
+                if (chunk[r].Piece != piece)
+                    continue;
+                runs.Add((chunk, r, places.Count));
+                for (int at = chunk[r].From; at < chunk[r].From + chunk[r].Count; at++)
+                {
+                    var (batch, row) = piece.Place(piece.Rows?[at] ?? at);
+                    places.Add((batch, chosen[batch].Count));
+                    chosen[batch].Add(row);
+                    orders.Add(piece.Order(at));
+                }
+            }
+        if (runs.Count == 0)
+            return piece;
+
+        var batches = new List<ColumnBatch>();
+        var starts = new long[chosen.Length];
+        var original = new int[places.Count];
+        try
+        {
+            long total = 0;
+            for (int b = 0; b < chosen.Length; b++)
+            {
+                if (chosen[b].Count == 0)
+                    continue;
+                starts[b] = total;
+                batches.Add(piece.Batches[b].Gather(CollectionsMarshal.AsSpan(chosen[b]), _pool));
+                total += chosen[b].Count;
+            }
+        }
+        catch (MemoryBudgetException)
+        {
+            foreach (var batch in batches)
+                batch.Dispose();
+            return piece;                               // without room for the copy, both windows stay
+        }
+
+        var rows = new long[places.Count];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var (batch, at) = places[i];
+            rows[i] = starts[batch] + at;
+            original[rows[i]] = chosen[batch][at];
+        }
+        var small = new Piece(_output, [.. batches], rows.Length, rows, [.. orders], 0, null) { At = rows.Length, Original = original };
+        foreach (var (chunk, r, from) in runs)
+            chunk[r] = new(small, from, chunk[r].Count);
+        piece.Dispose();
+        return small;
     }
 
     /// <summary>Adds rows of a piece to the step. True once every part has its batch.</summary>
@@ -395,20 +468,34 @@ internal sealed class PlanReader : IBatchReader
             if (_options.Order.Kind != OrderKind.Stored)
                 reservation = _pool.Reserve((to - from) * (sizeof(int) + 2 * sizeof(long)));
             Start(first, last);
+            bool retreated = false;
+            long bytes = 0, read = 0;
             for (int i = first; i <= last; i++)
             {
-                try
+                while (true)
                 {
-                    blocks[i - first] = await _loading[i].WaitAsync(ct).ConfigureAwait(false);
+                    if (!_loading.TryGetValue(i, out var loading))
+                        _loading[i] = loading = _ahead.TryRemove(i, out var ahead) ? ahead : Load(_blocks[i]);
+                    try
+                    {
+                        blocks[i - first] = await loading.WaitAsync(ct).ConfigureAwait(false);
+                        break;
+                    }
+                    // Blocks read at once, or ahead, may not fit beside the ones that are needed.
+                    catch (MemoryBudgetException) when (!retreated)
+                    {
+                        retreated = true;
+                        await Retreat(first, last).ConfigureAwait(false);
+                    }
                 }
-                // One that was read ahead may not have fitted beside the window that was in use then.
-                catch (MemoryBudgetException) when (_ahead.Remove(i))
+                if (_shortage is not null)
                 {
-                    _loading[i] = Load(_blocks[i]);
-                    blocks[i - first] = await _loading[i].WaitAsync(ct).ConfigureAwait(false);
+                    bytes += Bytes(blocks[i - first].Batch);
+                    read += blocks[i - first].Batch.Rows;
                 }
-                _ahead.Remove(i);
             }
+            if (read > 0)
+                _rowBytes = (double)bytes / read;
         }
         catch (MemoryBudgetException error) when (_options.Order.Kind == OrderKind.FullShuffle)
         {
@@ -426,6 +513,10 @@ internal sealed class PlanReader : IBatchReader
         var piece = _options.Order.Kind == OrderKind.Stored ? InOrder(blocks[0].Batch.Retain(), blocks[0].Rows, from) : Mixed(blocks, first, from, to, Key(_identity, (ulong)number + 1), reservation!);
         _next = to;
         int keep = to < _starts[^1] ? BlockAt(to) : _blocks.Length;
+        if (!_ahead.IsEmpty)
+            foreach (var (i, _) in _ahead)
+                if (i < keep && _ahead.TryRemove(i, out var passed))
+                    _loading[i] = passed;
         foreach (int i in _loading.Keys.Where(i => i < keep).ToArray())
         {
             (await _loading[i].ConfigureAwait(false)).Batch.Dispose();
@@ -504,34 +595,92 @@ internal sealed class PlanReader : IBatchReader
         return new(_output, Array.ConvertAll(blocks, b => b.Batch.Retain()), rows.Length, rows, order, from + skipped, reservation);
     }
 
-    // Steps over memory are worth the threads, which reading it is not.
-    private int Threads => _scan!.IsImmediate && !_chain.HasSteps ? 1 : Math.Clamp(_options.Threads ?? Environment.ProcessorCount, 1, 32);
+    // Steps over memory are worth the threads, which reading it is not. How many there are changes no result, and
+    // what they take is given up when it is in the way.
+    private int Threads => _tight || (_scan!.IsImmediate && !_chain.HasSteps) ? 1
+        : Math.Clamp(_options.Threads ?? Environment.ProcessorCount, 1, 32);
 
-    /// <summary>Reads the blocks of the next window while this one is in use.</summary>
+    private static long Bytes(ColumnBatch batch)
+    {
+        var memory = new HashSet<Block>();
+        for (int c = 0; c < batch.Schema.Count; c++)
+            batch[c].PoolMemory(memory);
+        return memory.Sum(b => (long)b.Size);
+    }
+
+    /// <summary>Reads the blocks of the next window while this one is in use, if they fit beside it.</summary>
     private void ReadAhead(long from, long to)
     {
         if (Threads == 1)
             return;
-        for (int i = BlockAt(from), last = BlockAt(to - 1); i <= last; i++)
-            if (!_loading.ContainsKey(i))
-            {
-                int block = _blocks[i];
-                _loading[i] = Task.Run(() => Load(block));
-                _ahead.Add(i);
-            }
+        int first = BlockAt(from), last = BlockAt(to - 1);
+        long rows = 0;
+        for (int i = first; i <= last; i++)
+            if (!_loading.ContainsKey(i) && !_ahead.ContainsKey(i))
+                rows += _starts[i + 1] - _starts[i];
+        // Twice over, for what reading takes beside its result.
+        if (2 * rows * _rowBytes > _pool.Budget - _pool.Used)
+            return;
+        for (int i = first; i <= last; i++)
+            Ahead(i);
+    }
+
+    private void Ahead(int i)
+    {
+        if (_loading.ContainsKey(i) || _ahead.ContainsKey(i))
+            return;
+        int block = _blocks[i];
+        _ahead[i] = Task.Run(() => Load(block));
     }
 
     /// <summary>Starts reading the blocks of a window, and some after it.</summary>
     private void Start(int first, int last)
     {
         int threads = Threads;
-        int until = Math.Min(Math.Max(last, first + threads - 1), _blocks.Length - 1);
-        for (int i = first; i <= until; i++)
+        for (int i = first; i <= last; i++)
         {
+            if (_loading.ContainsKey(i))
+                continue;
             int block = _blocks[i];
-            if (!_loading.ContainsKey(i))
-                _loading[i] = threads == 1 ? Load(block) : Task.Run(() => Load(block));
+            _loading[i] = _ahead.TryRemove(i, out var ahead) ? ahead : threads == 1 ? Load(block) : Task.Run(() => Load(block));
+            // One at a time: the next is started when this one has its memory.
+            if (threads == 1)
+                return;
         }
+        for (int i = last + 1; i < Math.Min(first + threads, _blocks.Length); i++)
+            if (2 * (_starts[i + 1] - _starts[i]) * _rowBytes <= _pool.Budget - _pool.Used)
+                Ahead(i);
+    }
+
+    /// <summary>Gives up everything but the blocks of these that have been read, to read the rest one at a time.</summary>
+    private async ValueTask Retreat(int first, int last)
+    {
+        _tight = true;
+        foreach (var task in _loading.Values.Concat(_ahead.Values))
+            await ((Task)task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        GiveUpAhead();
+        foreach (var (i, task) in _loading.ToArray())
+            if (!task.IsCompletedSuccessfully)
+                _loading.Remove(i);
+            else if (i < first || i > last)
+            {
+                task.Result.Batch.Dispose();
+                _loading.Remove(i);
+            }
+    }
+
+    // Asked by the pool, from any thread: only what is done with is taken, and nothing is waited for.
+    private long GiveUpAhead()
+    {
+        _tight = true;
+        long given = 0;
+        foreach (var (i, task) in _ahead)
+            if (task.IsCompleted && _ahead.TryRemove(new(i, task)) && task.IsCompletedSuccessfully)
+            {
+                given += Bytes(task.Result.Batch);
+                task.Result.Batch.Dispose();
+            }
+        return given;
     }
 
     private async Task<(ColumnBatch, int[]?)> Load(int block)
@@ -545,6 +694,10 @@ internal sealed class PlanReader : IBatchReader
         if (_stop.IsCancellationRequested)
             return;
         _stop.Cancel();
+        _shortage?.Dispose();
+        foreach (var (i, _) in _ahead)                  // taken over, so that nothing else disposes them
+            if (_ahead.TryRemove(i, out var ahead))
+                _loading[i] = ahead;
         foreach (var task in _loading.Values)
         {
             await ((Task)task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -559,7 +712,8 @@ internal sealed class PlanReader : IBatchReader
     }
 
     /// <summary>Where the rows of one batch are: for each, a batch in memory and the row in it.</summary>
-    internal readonly record struct PlacedRows(ColumnBatch[] Batches, int[] Of, int[] Rows)
+    /// <param name="Original">Which row of its block each is, which is not <see cref="Rows"/> where rows were copied out.</param>
+    internal readonly record struct PlacedRows(ColumnBatch[] Batches, int[] Of, int[] Rows, int[] Original)
     {
         public int Count => Rows.Length;
     }
@@ -610,7 +764,8 @@ internal sealed class PlanReader : IBatchReader
         private void Index()
         {
             _size = Batches[0].Rows;
-            bool even = true;
+            // A first batch of no rows, as of a block that a filter emptied, gives no size to divide by.
+            bool even = _size > 0 || Batches.Length == 1;
             for (int b = 1; even && b < Batches.Length - 1; b++)
                 even = Batches[b].Rows == _size;
             if (even)
@@ -623,6 +778,8 @@ internal sealed class PlanReader : IBatchReader
                 _batchOf.AsSpan(_starts[b], Batches[b].Rows).Fill(b);
         }
 
+        /// <summary>Where the batches hold rows copied out of blocks: which row of its block each is.</summary>
+        public int[]? Original { get; init; }
         public ColumnBatch[] Batches { get; }
         public int Count { get; }
         public long[]? Rows { get; }
