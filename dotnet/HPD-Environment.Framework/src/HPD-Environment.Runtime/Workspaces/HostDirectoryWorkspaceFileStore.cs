@@ -236,6 +236,12 @@ public sealed class HostDirectoryWorkspaceFileStore
                 await created.WriteAsync(content, cancellationToken)
                     .ConfigureAwait(false);
             }
+            else if (!OperatingSystem.IsWindows() && System.Environment.IsPrivilegedProcess && File.Exists(fullPath))
+            {
+                // A new file would be root's, and whose file it is could no longer read it when it is private. So root writes into the old one.
+                await using FileStream existing = new(fullPath, FileMode.Truncate, FileAccess.Write, FileShare.Read, bufferSize: 64 * 1024, useAsync: true);
+                await existing.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+            }
             else
             {
                 string temporaryPath =

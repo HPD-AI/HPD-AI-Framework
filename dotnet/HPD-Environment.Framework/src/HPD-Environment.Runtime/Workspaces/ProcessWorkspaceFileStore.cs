@@ -268,12 +268,15 @@ internal sealed class ProcessWorkspaceFileStore
                 $"mkdir -p {Quote(directory)}; " +
                 $"trap 'rm -f {Quote(temporary)}' EXIT; " +
                 Base64DecodeShellFunction() +
-                // The new file takes the old one's rights, and is private until then.
+                // The new file takes the old one's owner and rights, and is private until then. Without the owner, whose file it is could no longer
+                // read it when it was private.
                 $"rights=; if [ -f {Quote(target)} ]; then " +
                 $"rights=$(stat -c %a {Quote(target)} 2>/dev/null || stat -f %Lp {Quote(target)}); rights=${{rights#${{rights%???}}}}; " +
+                $"owner=$(stat -c %u:%g {Quote(target)} 2>/dev/null || stat -f %u:%g {Quote(target)}); " +
                 $"(umask 077; : > {Quote(temporary)}); fi; " +
                 $"decode_base64 > {Quote(temporary)}; " +
-                $"[ -z \"$rights\" ] || chmod \"$rights\" {Quote(temporary)}; " +
+                // Only root can give a file away. Everyone else writes files of his own.
+                $"[ -z \"$rights\" ] || {{ chown \"$owner\" {Quote(temporary)} 2>/dev/null || :; chmod \"$rights\" {Quote(temporary)}; }}; " +
                 $"mv -f {Quote(temporary)} {Quote(target)}; " +
                 "trap - EXIT";
             ProcessRunResult result = await RunAsync(

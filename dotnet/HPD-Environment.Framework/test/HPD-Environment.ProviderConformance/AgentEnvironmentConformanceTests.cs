@@ -260,13 +260,16 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     [InlineData("run.sh", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute)]
     [InlineData("secret.txt", UnixFileMode.UserRead | UnixFileMode.UserWrite)]
     [InlineData("fixed.txt", UnixFileMode.UserRead)]
-    public async Task AFileThatIsChanged_KeepsItsRights(string name, UnixFileMode rights)
+    public async Task AFileThatIsChanged_KeepsItsRightsAndItsOwner(string name, UnixFileMode rights)
     {
         Skip.If(OperatingSystem.IsWindows(), "Windows has other rights.");
         RequireProvider();
         string file = Path.Combine(Project, name);
         File.WriteAllText(file, "before");
         File.SetUnixFileMode(file, rights);
+        if (System.Environment.IsPrivilegedProcess)
+            Assert.Equal("", Tool("chown", "1234:1235", file));
+        string owner = Owner();
         await using var session = await OpenAsync(Create(Project));
         var files = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Files!;
         var path = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), name);
@@ -277,12 +280,23 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
             var written = await files.Store.WriteTextAsync(path, text, text == "any" ? new() : new() { ExpectedVersion = (await files.Store.GetInfoAsync(path))!.Version });
 
             Assert.True(written.Outcome == WorkspaceMutationOutcome.Succeeded, $"{written.Outcome} {written.Message}");
-            Assert.Equal(rights, File.GetUnixFileMode(file));
+            Assert.Equal((rights, owner), (File.GetUnixFileMode(file), Owner()));
             Assert.Equal(text, File.ReadAllText(file));
         }
 
         Assert.Equal("before", read!.Content);
         Assert.Single(Directory.GetFiles(Project, name + "*"));
+
+        string Owner() => OperatingSystem.IsMacOS() ? Tool("stat", "-f", "%u:%g", file) : Tool("stat", "-c", "%u:%g", file);
+
+        static string Tool(string name, params string[] arguments)
+        {
+            using var tool = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(name, arguments) { RedirectStandardOutput = true })!;
+            string said = tool.StandardOutput.ReadToEnd().Trim();
+            tool.WaitForExit();
+            Assert.Equal(0, tool.ExitCode);
+            return said;
+        }
     }
 
     /// <summary>More than a pipe holds, to a program that reads it, one that ends and one that does neither.</summary>
