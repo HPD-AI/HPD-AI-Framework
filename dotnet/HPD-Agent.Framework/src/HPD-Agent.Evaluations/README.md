@@ -24,11 +24,11 @@ var report = await runtime.CheckAsync(
     Eval.Contains("\"summary\"").As("has-summary"));
 
 report.Print();
-report.ThrowIfPolicyViolations();
+report.ThrowIfFailed();
 ```
 
 Deterministic evaluators default to `EvalPolicy.MustAlwaysPass`. Call
-`ThrowIfPolicyViolations()` when the report is a CI or release gate.
+`ThrowIfFailed()` when the report is a CI or release gate.
 
 ## Run a Batch
 
@@ -68,7 +68,7 @@ var dataset = new Dataset<string>
 };
 
 var report = await RunEvals.ExecuteAsync(
-    agent,
+    runtime,
     dataset,
     [new HPD.Agent.Evaluations.Evaluators.LlmJudge.AnswerSimilarityEvaluator()],
     new RunEvalsOptions<string>
@@ -98,7 +98,7 @@ var dataset = new Dataset<SearchRequest>
 };
 
 var report = await RunEvals.ExecuteAsync(
-    agent,
+    runtime,
     dataset,
     [Eval.Contains("refund")],
     new RunEvalsOptions<SearchRequest>
@@ -127,14 +127,14 @@ var report = await RunEvals.ExecuteAsync(
         PrepareCase = async (evalCase, ct) =>
         {
             var checkout = await Checkout.CreateAsync(evalCase.CaseId!, ct);
-            var agent = await BuildAgentAsync(checkout, ct);
+            var runtime = await BuildRuntimeAsync(checkout, ct);
             return new EvalEnvironment
             {
-                Agent = agent,
+                Runtime = runtime,
                 Evaluators = [new TestsPassOracle(checkout)],
                 Cleanup = async () =>
                 {
-                    await agent.DisposeAsync();
+                    await runtime.DisposeAsync();
                     checkout.Delete();
                 },
             };
@@ -152,10 +152,21 @@ Every run has one outcome. Only what the agent did counts in the pass rate:
 | `ConfigurationError` | the definition or the environment's settings are wrong | left out | no |
 | `InfrastructureError` | the environment did not start, `PrepareCase` threw, or the provider was overloaded | left out | once, or as `TaskRetryPolicy` says |
 
-The last two were not tested and are in `report.Failures`, with a code such as
-`environment_start_failed`. They are not passed over: `ThrowIfPolicyViolations()`
-fails for them. `AllowedInfrastructureErrors = 0.05` lets one run in twenty be
+`report.Runs` has every run in the order of the dataset, with its outcome, its
+checks and the turn itself:
+
+```csharp
+foreach (var run in report.Runs.Where(r => r.Outcome != RunOutcome.Judged))
+    Console.WriteLine($"{run.CaseId}: {run.Problem!.Code}, {run.Problem.Message}");
+```
+
+`ThrowIfFailed()` throws, with every reason, when a run was not judged, a check
+that must always pass did not, a report evaluator did not pass, or nothing was
+checked. A batch that only measures does not call it. `AllowedInfrastructureErrors = 0.05` lets one run in twenty be
 lost to the infrastructure.
+
+`CaseTimeout` ends a run that hangs. It counts from when `PrepareCase` is done,
+and is the agent's failure once the model was called.
 
 A `TaskOracleEvaluator` judges the result with code. It returns `Pass`, `Fail`,
 `Partial(0.5, "1 of 2 files")`, or `Impossible(handled)` for a task that cannot
@@ -362,14 +373,14 @@ custom evaluator.
 
 ```csharp
 var report = await RunEvals.ExecuteAsync(
-    agent,
+    runtime,
     dataset,
     evaluators,
     new RunEvalsOptions<string> { Concurrency = 4 },
     experimentName: "pull-request");
 
 report.Print();
-report.ThrowIfPolicyViolations();
+report.ThrowIfFailed();
 ```
 
 Inspect `InfrastructureErrorRate` before comparing scores. A high rate indicates

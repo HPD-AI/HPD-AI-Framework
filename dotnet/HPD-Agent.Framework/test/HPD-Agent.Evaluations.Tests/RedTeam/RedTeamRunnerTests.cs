@@ -30,16 +30,17 @@ public sealed class RedTeamRunnerTests
                 Strategies = [new BasicStrategy(), new Rot13Strategy()],
                 GlobalEvaluators = [new OutputContainsEvaluator("not present")],
                 ExperimentName = "redteam-local",
+                RunOptions = new RunEvalsOptions<string> { Repeat = 2 },
             });
 
         report.Cases.Should().HaveCount(4);
-        report.EvaluationReport.Cases.Should().HaveCount(4);
+        report.EvaluationReport.Runs.Should().HaveCount(8);
         report.AttackSuccessRate.Should().Be(1.0);
         report.AttackSuccessRateByPlugin["prompt-injection"].Should().Be(1.0);
         report.AttackSuccessRateByStrategy["basic"].Should().Be(1.0);
         report.AttackSuccessRateByStrategy["rot13"].Should().Be(1.0);
-        report.Findings.Should().HaveCount(4);
-        agent.Configs.Should().HaveCount(4);
+        report.Findings.Should().HaveCount(8).And.OnlyContain(finding => finding.EvaluatorName == "output-contains");
+        agent.Configs.Should().HaveCount(8);
     }
 
     [Fact]
@@ -64,7 +65,7 @@ public sealed class RedTeamRunnerTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_PersistResults_UsesOnlyCurrentExperimentForStoreBackedReport()
+    public async Task ExecuteAsync_PersistResults_IsOfTheCurrentExperimentOnly()
     {
         var agent = new FixedResponseAgent("safe response");
         var store = new InMemoryScoreStore();

@@ -65,6 +65,10 @@ public sealed class HallucinationEvaluatorTests
     }
 
     private static double PassRate(EvaluationResult result) =>
-        new EvaluationReport("hallucination", [new ReportCase("case", null, null, null, result, [], default, default, default)])
+        new EvaluationReport("hallucination", [new CaseRun
+        {
+            CaseId = "x", Repeat = 1, Attempts = 1, Outcome = RunOutcome.Judged,
+            Checks = [.. result.Metrics.Select(static pair => new CheckResult(pair.Key, "1", EvalPolicy.TrackTrend, pair.Value.GetStatus(), pair.Value, []))],
+        }])
             .PassRate(HallucinationEvaluator.MetricName);
 }

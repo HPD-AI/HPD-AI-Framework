@@ -12,14 +12,14 @@ namespace HPD.Agent.Evaluations.Integration;
 public static class AgentEvaluationConvenienceExtensions
 {
     public static Task<EvaluationReport> EvaluateAsync(
-        this HPD.Agent.AgentRuntime agent,
+        this HPD.Agent.AgentRuntime runtime,
         IEnumerable<string> prompts,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<string>? options = null,
         string? experimentName = null,
         CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(prompts);
         ArgumentNullException.ThrowIfNull(evaluators);
 
@@ -32,18 +32,18 @@ public static class AgentEvaluationConvenienceExtensions
             }).ToList(),
         };
 
-        return RunEvals.ExecuteAsync(agent, dataset, evaluators, options, experimentName, ct);
+        return RunEvals.ExecuteAsync(runtime, dataset, evaluators, options, experimentName, ct);
     }
 
     public static Task<EvaluationReport> EvaluateAsync(
-        this HPD.Agent.AgentRuntime agent,
+        this HPD.Agent.AgentRuntime runtime,
         IEnumerable<(string Prompt, string? GroundTruth)> cases,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<string>? options = null,
         string? experimentName = null,
         CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(cases);
         ArgumentNullException.ThrowIfNull(evaluators);
 
@@ -57,18 +57,18 @@ public static class AgentEvaluationConvenienceExtensions
             }).ToList(),
         };
 
-        return RunEvals.ExecuteAsync(agent, dataset, evaluators, options, experimentName, ct);
+        return RunEvals.ExecuteAsync(runtime, dataset, evaluators, options, experimentName, ct);
     }
 
     public static Task<EvaluationReport> CheckAsync(
-        this HPD.Agent.AgentRuntime agent,
+        this HPD.Agent.AgentRuntime runtime,
         string prompt,
         params IEvaluator[] evaluators)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentNullException.ThrowIfNull(evaluators);
 
-        return agent.EvaluateAsync(
+        return runtime.EvaluateAsync(
             [prompt],
             evaluators,
             options: null,
@@ -76,8 +76,22 @@ public static class AgentEvaluationConvenienceExtensions
             ct: default);
     }
 
+    /// <summary>Asks another agent than the runtime's default one.</summary>
     public static Task<EvaluationReport> CheckAsync(
-        this HPD.Agent.AgentRuntime agent,
+        this HPD.Agent.AgentRuntime runtime,
+        string prompt,
+        string agentId,
+        params IEvaluator[] evaluators)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        ArgumentNullException.ThrowIfNull(evaluators);
+
+        return runtime.EvaluateAsync([prompt], evaluators, new RunEvalsOptions<string> { AgentId = agentId });
+    }
+
+    public static Task<EvaluationReport> CheckAsync(
+        this HPD.Agent.AgentRuntime runtime,
         string prompt,
         CancellationToken ct,
         params IEvaluator[] evaluators)
@@ -85,7 +99,7 @@ public static class AgentEvaluationConvenienceExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentNullException.ThrowIfNull(evaluators);
 
-        return agent.EvaluateAsync(
+        return runtime.EvaluateAsync(
             [prompt],
             evaluators,
             options: null,

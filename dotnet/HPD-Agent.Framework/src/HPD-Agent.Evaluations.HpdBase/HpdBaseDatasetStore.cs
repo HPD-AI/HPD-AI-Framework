@@ -380,9 +380,6 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
                 ["metadata"] = SerializeMetadataObject(evalCase.Metadata),
                 ["evaluators"] = SerializeEvaluators(
                     evalCase.Evaluators, codec.SerializeEvaluator),
-                ["reportEvaluators"] = SerializeReportEvaluators(
-                    evalCase.ReportEvaluators,
-                    codec.SerializeReportEvaluator),
             });
         }
 
@@ -457,9 +454,6 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
                 Metadata = DeserializeMetadataObject(evalCase["metadata"]),
                 Evaluators = DeserializeEvaluators(
                     evalCase["evaluators"], codec.DeserializeEvaluator),
-                ReportEvaluators = DeserializeReportEvaluators(
-                    evalCase["reportEvaluators"],
-                    codec.DeserializeReportEvaluator),
             });
         }
 

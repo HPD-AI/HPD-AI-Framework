@@ -42,9 +42,6 @@ public sealed class EvalCase<TInput>
 
     /// <summary>Case-specific evaluators (run in addition to dataset-level evaluators).</summary>
     public IReadOnlyList<IEvaluator>? Evaluators { get; init; }
-
-    /// <summary>Case-specific report evaluators (run in addition to dataset-level report evaluators).</summary>
-    public IReadOnlyList<IReportEvaluator>? ReportEvaluators { get; init; }
 }
 
 /// <summary>

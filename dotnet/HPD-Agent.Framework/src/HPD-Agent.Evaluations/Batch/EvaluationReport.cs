@@ -43,138 +43,150 @@ public sealed record ConfusionMatrix(
 
 public sealed record PrecisionRecallPoint(double Threshold, double Precision, double Recall);
 
-// ── EvaluatorFailure ─────────────────────────────────────────────────────────
-
-public sealed record EvaluatorFailure(string EvaluatorName, string ErrorMessage);
-
-// ── ReportCaseFailure ────────────────────────────────────────────────────────
-
-/// <summary>A run that was not tested: a <see cref="RunOutcome.ConfigurationError"/> or an <see cref="RunOutcome.InfrastructureError"/>.</summary>
-public sealed record ReportCaseFailure(
-    string? CaseName,
-    RunOutcome Outcome,
-    RunProblem Problem);
-
-// ── ReportCase ────────────────────────────────────────────────────────────────
-
-public sealed record ReportCase(
-    string? Name,
-    string? ProviderKey,
-    string? ModelId,
-    string? ResponseModelId,
-    EvaluationResult EvaluationResult,
-    IReadOnlyList<EvaluatorFailure> EvaluatorFailures,
-    TimeSpan TaskDuration,
-    TimeSpan EvaluatorDuration,
-    TimeSpan TotalDuration)
-{
-    /// <summary>What became of the run: judged, or why not. A run that was not tested is in <see cref="EvaluationReport.Failures"/>.</summary>
-    public RunOutcome Outcome { get; init; } = RunOutcome.Judged;
-
-    /// <summary>Why the run was not judged; null when it was.</summary>
-    public RunProblem? Problem { get; init; }
-
-    /// <summary>The metrics of a case whose agent failed before they could be judged. They count as not passed.</summary>
-    internal IReadOnlySet<string>? UnjudgedMetrics { get; init; }
-}
-
 // ── EvaluationReport ─────────────────────────────────────────────────────────
 
-/// <summary>
-/// Aggregated result from a RunEvals batch run or RetroactiveScorer.
-/// </summary>
+/// <summary>What a batch found, or the scoring of a thread: every run, and what follows from them.</summary>
 public sealed class EvaluationReport
 {
+    private const string NothingChecked = "nothing was checked: no check passed or failed";
+
     public string ExperimentName { get; }
-    public IReadOnlyList<ReportCase> Cases { get; }
-    /// <summary>The runs that were not tested. They are in no pass rate, and the gate fails for them.</summary>
-    public IReadOnlyList<ReportCaseFailure> Failures { get; }
+
+    /// <summary>Every run, in the order of the dataset, those that were not tested included.</summary>
+    public IReadOnlyList<CaseRun> Runs { get; }
+
+    /// <summary>What the dataset's report evaluators found.</summary>
     public IReadOnlyList<ReportAnalysis> Analyses { get; internal set; }
 
-    private readonly List<PolicyViolation> _policyViolations = [];
+    /// <summary>The share of runs, from 0 to 1, that may be lost to the infrastructure before <see cref="ThrowIfFailed"/> throws.</summary>
+    public double AllowedInfrastructureErrors { get; init; }
 
-    /// <summary>
-    /// Fraction of all runs that were not tested because of the infrastructure (provider overloaded, environment not started)
-    /// rather than genuine agent failures. High values indicate a flaky eval environment.
-    /// Treat pass rates as unreliable when this exceeds ~2%.
-    /// </summary>
-    public double InfrastructureErrorRate =>
-        Cases.Count + Failures.Count == 0 ? 0.0
-        : (double)Failures.Count(f => f.Outcome == RunOutcome.InfrastructureError) / (Cases.Count + Failures.Count);
-
-    public bool HasPolicyViolations => _policyViolations.Count > 0;
-
-    public EvaluationReport(
-        string experimentName,
-        IReadOnlyList<ReportCase> cases,
-        IReadOnlyList<ReportCaseFailure>? failures = null,
-        IReadOnlyList<ReportAnalysis>? analyses = null)
+    public EvaluationReport(string experimentName, IReadOnlyList<CaseRun> runs, IReadOnlyList<ReportAnalysis>? analyses = null)
     {
         ExperimentName = experimentName;
-        Cases = cases;
-        Failures = failures ?? [];
+        Runs = runs;
         Analyses = analyses ?? [];
     }
 
     // ── Aggregate queries ─────────────────────────────────────────────────────
 
     /// <summary>
-    /// The share of runs that the metric says passed, of those where it says so and those where the agent failed before. Where it had nothing to
-    /// judge, gave no answer, or only measures, it is in no rate.
+    /// The share of runs that were not tested because of the infrastructure (provider overloaded, environment not started). Treat pass rates as
+    /// unreliable when this exceeds ~2%.
     /// </summary>
-    public double PassRate(string evaluatorName) => Cases.Select(run =>
-        run.UnjudgedMetrics?.Contains(evaluatorName) == true ? false : VerdictOf(run, evaluatorName)).PassRate();
+    public double InfrastructureErrorRate =>
+        Runs.Count == 0 ? 0 : (double)Runs.Count(static run => run.Outcome == RunOutcome.InfrastructureError) / Runs.Count;
 
-    private static bool? VerdictOf(ReportCase run, string name) => run.EvaluationResult.Metrics.TryGetValue(name, out var metric)
-        ? metric.GetStatus() switch { CheckStatus.Passed => true, CheckStatus.Failed => false, _ => null } : null;
+    /// <summary>
+    /// The share of runs in which the check passed, of those where it passed or failed and those where the agent failed before. Where it had
+    /// nothing to judge, gave no answer, or only measures, it is in no rate, and neither is a run that was not tested.
+    /// </summary>
+    public double PassRate(string checkId) => Verdicts(checkId).PassRate();
 
-    private bool SaysWhatPassed(string name) => Cases.Any(run => run.UnjudgedMetrics?.Contains(name) == true || VerdictOf(run, name) is not null);
-
-    /// <summary>Mean numeric score for the named metric across all cases.</summary>
-    public double AverageScore(string evaluatorName)
+    private IEnumerable<bool?> Verdicts(string checkId) => Checks(checkId).Select(static check => check.Status switch
     {
-        var scores = Cases
-            .Where(c => c.EvaluationResult.Metrics.TryGetValue(evaluatorName, out var m) &&
-                        m is NumericMetric nm && nm.Value.HasValue)
-            .Select(c => ((NumericMetric)c.EvaluationResult.Metrics[evaluatorName]).Value!.Value)
-            .ToList();
-        return scores.Count == 0 ? 0.0 : scores.Average();
+        CheckStatus.Passed => true,
+        CheckStatus.Failed or CheckStatus.NotRun => false,
+        _ => (bool?)null,
+    });
+
+    /// <summary>What the check said in the runs that say something of the agent.</summary>
+    private IEnumerable<CheckResult> Checks(string checkId) =>
+        Runs.Where(static run => run.Counts).SelectMany(static run => run.Checks).Where(check => check.CheckId == checkId);
+
+    private List<double> Scores(string checkId) =>
+        [.. Checks(checkId).Select(static check => (check.Metric as NumericMetric)?.Value).OfType<double>()];
+
+    /// <summary>The mean of what the check measured.</summary>
+    public double AverageScore(string checkId) => Scores(checkId) is { Count: > 0 } scores ? scores.Average() : 0;
+
+    public ScoreAggregate GetAggregate(string checkId) => Scores(checkId) is { Count: > 0 } scores
+        ? new ScoreAggregate(Average: scores.Average(), Min: scores.Min(), Max: scores.Max(), Count: scores.Count, PassRate: PassRate(checkId))
+        : new ScoreAggregate(0, 0, 0, 0, 0);
+
+    // ── The gate ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Throws, with every reason, when a run failed or was not tested, a check that must always pass did not, a report evaluator did not pass,
+    /// or nothing was checked. For CI and releases; a batch that is only there to measure does not call it.
+    /// </summary>
+    /// <remarks><see cref="RunEvalsOptions.AllowedInfrastructureErrors"/> says how many runs may be lost to the infrastructure.</remarks>
+    public void ThrowIfFailed()
+    {
+        if (FailureReasons is { Count: > 0 } reasons)
+            throw new InvalidOperationException(string.Join("\n", reasons));
     }
 
-    public ScoreAggregate GetAggregate(string evaluatorName)
+    /// <summary>Why <see cref="ThrowIfFailed"/> throws; empty when it does not.</summary>
+    public IReadOnlyList<string> FailureReasons
     {
-        var scores = Cases
-            .Where(c => c.EvaluationResult.Metrics.TryGetValue(evaluatorName, out var m) &&
-                        m is NumericMetric nm && nm.Value.HasValue)
-            .Select(c => ((NumericMetric)c.EvaluationResult.Metrics[evaluatorName]).Value!.Value)
-            .ToList();
-
-        if (scores.Count == 0) return new ScoreAggregate(0, 0, 0, 0, 0);
-
-        return new ScoreAggregate(
-            Average: scores.Average(),
-            Min: scores.Min(),
-            Max: scores.Max(),
-            Count: scores.Count,
-            PassRate: PassRate(evaluatorName));
+        get
+        {
+            List<string> reasons = [.. FailedRuns(), .. FailedChecks(), .. SilentChecks(),
+                .. Analyses.Where(static analysis => !analysis.Passed).Select(static analysis => $"{analysis.AnalyzerName}: {OneLine(analysis.Message)}")];
+            if (reasons.Count == 0 && !Runs.Where(static run => run.Counts).SelectMany(static run => run.Checks)
+                    .Any(static check => check.Status is CheckStatus.Passed or CheckStatus.Failed))
+                reasons.Add(NothingChecked);
+            return reasons;
+        }
     }
 
-    // ── Policy violations ─────────────────────────────────────────────────────
+    private IEnumerable<string> FailedRuns()
+    {
+        var unavailable = Runs.Where(static run => run.Outcome == RunOutcome.InfrastructureError).ToList();
+        var untested = Runs.Where(static run => run.Outcome == RunOutcome.ConfigurationError).ToList();
+        if (unavailable.Count > 0 && (unavailable.Count == Runs.Count || InfrastructureErrorRate > AllowedInfrastructureErrors))
+            untested.AddRange(unavailable);
 
-    internal void AddPolicyViolation(IEvaluator evaluator, double passRate, string? reason = null)
-        => AddPolicyViolation(evaluator.EvaluationMetricNames.FirstOrDefault() ?? evaluator.GetType().Name, passRate, reason);
+        if (untested.Count > 0)
+            yield return $"{untested.Count} of {Runs.Count} runs were not tested: {Summarize(untested)}";
+        if (Runs.Where(static run => run.Outcome == RunOutcome.EnvironmentLost).ToList() is { Count: > 0 } lost)
+            yield return $"{lost.Count} of {Runs.Count} runs lost their environment: {Summarize(lost)}";
+        if (Runs.Where(static run => run.Outcome == RunOutcome.AgentFailed).ToList() is { Count: > 0 } failed)
+            yield return $"the agent failed in {failed.Count} of {Runs.Count} runs: {Summarize(failed)}";
+    }
 
-    internal void AddPolicyViolation(string name, double passRate, string? reason)
-        => _policyViolations.Add(new PolicyViolation(
-            name,
-            passRate,
-            reason is null ? null : OneLine(reason)));
+    private IEnumerable<string> FailedChecks()
+    {
+        var failed = new List<(string Check, string? Reason)>();
+        foreach (var run in Runs.Where(static run => run.Outcome == RunOutcome.Judged))
+        foreach (var evaluator in Required(run).GroupBy(static check => (object?)check.From?.Evaluator ?? check, ReferenceEqualityComparer.Instance))
+        {
+            // As in live evaluation each metric counts, such as what an oracle says of the agent's claim.
+            string? told = null;
+            foreach (var (name, reason) in EvaluationStatusExtensions.Violations(evaluator.Select(static check => (check.CheckId, check.Status, check.Reason))))
+            {
+                // One that only repeats why another failed says nothing new.
+                if (told is null || reason != told)
+                    failed.Add((name, reason));
+                told ??= reason;
+            }
+        }
 
-    /// <summary>A reason the gate fails that is about runs and not about an evaluator.</summary>
-    internal void AddRunViolation(string reason) => _policyViolations.Insert(0, new PolicyViolation(null, 0, reason));
+        foreach (var check in failed.GroupBy(static entry => entry.Check).OrderBy(static check => check.Key, StringComparer.Ordinal))
+            yield return $"'{check.Key}' did not pass in {check.Count()} of {Checks(check.Key).Count()} runs" +
+                (check.First().Reason is { } reason ? $": {OneLine(reason)}" : "");
+    }
+
+    /// <summary>Checks that must pass and that no run got an answer from, without a run that failed to explain it.</summary>
+    private IEnumerable<string> SilentChecks() => Runs
+        .SelectMany(static run => Required(run).Where(static check => check.From is null || check.From.Main == check.CheckId).Select(check => (Run: run, Check: check)))
+        .GroupBy(static entry => (entry.Check.CheckId, Origin: entry.Check.From?.Origin), SameOrigin)
+        .Where(static check => check.All(static entry =>
+            entry.Run.Outcome is RunOutcome.Judged or RunOutcome.InfrastructureError && entry.Run.Checks
+                // Any metric of its evaluator is an answer, whichever comes first.
+                .Where(other => ReferenceEquals(other, entry.Check) || entry.Check.From is { } from && ReferenceEquals(other.From?.Evaluator, from.Evaluator))
+                .All(static check => check.Status is CheckStatus.NotRun or CheckStatus.NotApplicable)))
+        .Select(static check => check.Key.CheckId).Distinct().Select(static check => $"'{check}' judged no run");
+
+    private static readonly IEqualityComparer<(string CheckId, object? Origin)> SameOrigin = EqualityComparer<(string CheckId, object? Origin)>.Create(
+        static (one, other) => one.CheckId == other.CheckId && ReferenceEquals(one.Origin, other.Origin), static key => key.CheckId.GetHashCode(StringComparison.Ordinal));
+
+    private static IEnumerable<CheckResult> Required(CaseRun run) => run.Checks.Where(static check => check.Policy == EvalPolicy.MustAlwaysPass);
 
     /// <summary>How often each code occurred, with the message of the first.</summary>
-    internal static string Summarize(IEnumerable<RunProblem> problems) => string.Join("; ", problems
+    private static string Summarize(IEnumerable<CaseRun> runs) => string.Join("; ", runs
+        .Select(static run => run.Problem ?? new RunProblem(run.Outcome.ToString(), ""))
         .GroupBy(static problem => problem.Code, StringComparer.Ordinal)
         .OrderByDescending(static group => group.Count()).ThenBy(static group => group.Key, StringComparer.Ordinal)
         .Select(static group => $"{group.Count()} {group.Key} ({OneLine(group.First().Message)})"));
@@ -185,129 +197,84 @@ public sealed class EvaluationReport
         return line.Length <= 200 ? line : line[..200] + "…";
     }
 
-    public string FormatPolicyViolations()
-    {
-        if (!HasPolicyViolations) return "(no policy violations)";
-        return string.Join("\n", _policyViolations.Select(v => v.EvaluatorName is null ? $"POLICY VIOLATION: {v.Reason}" :
-            $"POLICY VIOLATION: '{v.EvaluatorName}' pass rate = {FormatPercent(v.PassRate)} (expected 100%){(v.Reason is null ? "" : $": {v.Reason}")}"));
-    }
-
     internal static string FormatPercent(double value) =>
         (value * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%";
 
     private static string FormatPercentDelta(double value) =>
         (value * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%";
 
-    /// <summary>
-    /// Throws when a <see cref="EvalPolicy.MustAlwaysPass"/> evaluator failed, a run lost its environment, or more runs were not tested than
-    /// <see cref="RunEvalsOptions.AllowedInfrastructureErrors"/> allows. Intended for CI and release gates.
-    /// </summary>
-    public void ThrowIfPolicyViolations()
-    {
-        if (HasPolicyViolations)
-            throw new InvalidOperationException(FormatPolicyViolations());
-    }
-
     // ── Rendering ─────────────────────────────────────────────────────────────
+
+    private List<string> CheckIds => [.. Runs.SelectMany(static run => run.Checks).Select(static check => check.CheckId).Distinct().Order(StringComparer.Ordinal)];
+
+    private bool SaysWhatPassed(string checkId) => Verdicts(checkId).Any(static verdict => verdict is not null);
 
     public void Print(EvaluationReport? baseline = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"=== {ExperimentName} ===");
 
-        var metricNames = Cases
-            .SelectMany(c => c.EvaluationResult.Metrics.Keys)
-            .Distinct()
-            .OrderBy(n => n)
-            .ToList();
-
-        foreach (var name in metricNames)
+        foreach (var id in CheckIds.Where(id => Checks(id).Any()))
         {
-            var rate = PassRate(name);
-            var avg = AverageScore(name);
-            var baselineRate = baseline?.PassRate(name);
-            var delta = baselineRate.HasValue ? $" (Δ{FormatPercentDelta(rate - baselineRate.Value)})" : "";
-            sb.AppendLine(SaysWhatPassed(name) ? $"  {name}: pass={FormatPercent(rate)}{delta}  avg={avg:F3}" : $"  {name}: avg={avg:F3}");
+            var rate = PassRate(id);
+            var scores = Scores(id);
+            var delta = baseline is null ? "" : $" (Δ{FormatPercentDelta(rate - baseline.PassRate(id))})";
+            sb.AppendLine($"  {id}:{(SaysWhatPassed(id) ? $" pass={FormatPercent(rate)}{delta} " : "")}" +
+                          (scores.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" avg={scores.Average():F3}") : ""));
         }
 
-        foreach (var crashed in Cases.Where(static run => run.Problem is not null).GroupBy(static run => run.Outcome))
-            sb.AppendLine($"  {crashed.Key}: {crashed.Count()} of {Cases.Count + Failures.Count} runs: {Summarize(crashed.Select(static run => run.Problem!))}");
+        foreach (var ended in Runs.Where(static run => run.Outcome != RunOutcome.Judged).GroupBy(static run => run.Outcome))
+            sb.AppendLine($"  {ended.Key}: {ended.Count()} of {Runs.Count} runs: {Summarize(ended)}");
+        foreach (var run in Runs.Where(static run => run.CleanupProblem is not null))
+            sb.AppendLine($"  {run.CaseId}: cleanup failed: {OneLine(run.CleanupProblem!)}");
 
-        if (Failures.Count > 0)
-            sb.AppendLine($"  Not tested: {Failures.Count} of {Cases.Count + Failures.Count} runs: {Summarize(Failures.Select(static f => f.Problem))}");
-
-        if (HasPolicyViolations)
-            sb.AppendLine(FormatPolicyViolations());
+        foreach (var reason in FailureReasons.Where(static reason => reason != NothingChecked))
+            sb.AppendLine($"FAILED: {reason}");
 
         Console.Write(sb);
     }
 
-    public string ToJson()
+    public string ToJson() => new JsonObject
     {
-        var cases = new JsonArray();
-        foreach (var item in Cases)
+        ["experiment"] = ExperimentName,
+        ["infrastructureErrorRate"] = InfrastructureErrorRate,
+        ["failureReasons"] = new JsonArray([.. FailureReasons.Select(static reason => (JsonNode)reason)]),
+        ["runs"] = new JsonArray([.. Runs.Select(static run => (JsonNode)new JsonObject
         {
-            var metrics = new JsonObject();
-            foreach (var (name, metric) in item.EvaluationResult.Metrics)
+            ["caseId"] = run.CaseId,
+            ["repeat"] = run.Repeat,
+            ["attempts"] = run.Attempts,
+            ["agentId"] = run.AgentId,
+            ["outcome"] = run.Outcome.ToString(),
+            ["problem"] = run.Problem is { } problem ? new JsonObject { ["code"] = problem.Code, ["message"] = problem.Message } : null,
+            ["providerKey"] = run.Turn?.ProviderKey,
+            ["modelId"] = run.Turn?.ModelId,
+            ["responseModelId"] = run.Turn?.ResponseModelId,
+            ["seconds"] = run.Turn?.Duration.TotalSeconds,
+            ["checks"] = new JsonArray([.. run.Checks.Select(static check => (JsonNode)new JsonObject
             {
-                metrics[name] = metric switch
+                ["id"] = check.CheckId,
+                ["version"] = check.Version,
+                ["policy"] = check.Policy.ToString(),
+                ["status"] = check.Status.ToString(),
+                ["value"] = check.Metric switch
                 {
-                    NumericMetric numeric => JsonValue.Create(numeric.Value),
-                    BooleanMetric boolean => JsonValue.Create(boolean.Value),
-                    _ => null
-                };
-            }
-
-            cases.Add((JsonNode)new JsonObject
-            {
-                ["Name"] = item.Name,
-                ["outcome"] = item.Outcome.ToString(),
-                ["code"] = item.Problem?.Code,
-                ["error"] = item.Problem?.Message,
-                ["ProviderKey"] = item.ProviderKey,
-                ["ModelId"] = item.ModelId,
-                ["ResponseModelId"] = item.ResponseModelId,
-                ["metrics"] = metrics,
-                ["TaskDuration"] = item.TaskDuration.ToString(),
-                ["evaluator_failures"] = new JsonArray([.. item.EvaluatorFailures.Select(f => (JsonNode)new JsonObject
-                {
-                    ["evaluator"] = f.EvaluatorName,
-                    ["error"] = f.ErrorMessage
-                })])
-            });
-        }
-
-        var report = new JsonObject
-        {
-            ["experiment"] = ExperimentName,
-            ["cases"] = cases,
-            ["failures"] = new JsonArray([.. Failures.Select(f => (JsonNode)new JsonObject
-            {
-                ["Name"] = f.CaseName,
-                ["outcome"] = f.Outcome.ToString(),
-                ["code"] = f.Problem.Code,
-                ["error"] = f.Problem.Message
+                    NumericMetric { Value: { } number } when double.IsFinite(number) => JsonValue.Create(number),
+                    BooleanMetric { Value: { } yes } => JsonValue.Create(yes),
+                    StringMetric { Value: { } text } => JsonValue.Create(text),
+                    _ => null,
+                },
+                ["reason"] = check.Reason,
             })]),
-            ["infrastructure_error_rate"] = InfrastructureErrorRate
-        };
-        return report.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-    }
+            ["cleanupProblem"] = run.CleanupProblem,
+            ["callbackProblem"] = run.CallbackProblem,
+        })]),
+    }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 
-    /// <summary>
-    /// Writes a structured HTML report to <paramref name="outputPath"/>.
-    /// Produces a self-contained HTML file with a per-metric summary table,
-    /// per-case result grid, failure list, and policy violation details.
-    /// Does not depend on MS HtmlReportWriter (which requires ScenarioRunResult[]
-    /// with full conversation history — incompatible with EvaluationReport's data model).
-    /// </summary>
+    /// <summary>Writes the report to <paramref name="outputPath"/> as one HTML file that needs nothing else.</summary>
     public async Task WriteHtmlAsync(string outputPath)
     {
-        var metricNames = Cases
-            .SelectMany(c => c.EvaluationResult.Metrics.Keys)
-            .Distinct()
-            .OrderBy(n => n)
-            .ToList();
-
+        var ids = CheckIds;
         var sb = new StringBuilder();
         sb.AppendLine("<!DOCTYPE html>");
         sb.AppendLine("<html lang=\"en\"><head><meta charset=\"UTF-8\">");
@@ -322,93 +289,67 @@ public sealed class EvaluationReport
         sb.AppendLine(".pass{color:#1a7a1a;font-weight:600}.fail{color:#c0392b;font-weight:600}");
         sb.AppendLine(".warn{color:#b8720a;font-weight:600}");
         sb.AppendLine(".tag{display:inline-block;padding:.15rem .4rem;border-radius:.25rem;font-size:.8rem}");
-        sb.AppendLine(".tag-pass{background:#d4edda;color:#1a7a1a}.tag-fail{background:#f8d7da;color:#c0392b}");
+        sb.AppendLine(".tag-pass{background:#d4edda;color:#1a7a1a}.tag-fail{background:#f8d7da;color:#c0392b}.tag-none{background:#eee;color:#555}");
         sb.AppendLine("</style></head><body>");
 
-        // Header
         sb.AppendLine($"<h1>Evaluation Report: {HtmlEncode(ExperimentName)}</h1>");
         sb.AppendLine($"<p>Generated: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC &nbsp;|&nbsp; " +
-                      $"Cases: {Cases.Count} &nbsp;|&nbsp; Not tested: {Failures.Count}</p>");
+                      $"Runs: {Runs.Count} &nbsp;|&nbsp; Not tested: {Runs.Count(static run => !run.Counts)}</p>");
 
-        if (HasPolicyViolations)
+        if (FailureReasons.Where(static reason => reason != NothingChecked).ToList() is { Count: > 0 } reasons)
         {
             sb.AppendLine("<div style=\"background:#fdf3cd;border:1px solid #f0c040;padding:.75rem 1rem;border-radius:.3rem;margin-bottom:1rem\">");
-            sb.AppendLine("<strong class=\"warn\">&#9888; Policy Violations</strong><br>");
-            foreach (var line in FormatPolicyViolations().Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                sb.AppendLine($"<code>{HtmlEncode(line)}</code><br>");
+            sb.AppendLine("<strong class=\"warn\">&#9888; Failed</strong><br>");
+            foreach (var reason in reasons)
+                sb.AppendLine($"<code>{HtmlEncode(reason)}</code><br>");
             sb.AppendLine("</div>");
         }
 
         if (InfrastructureErrorRate > 0.02)
         {
-            sb.AppendLine($"<div style=\"background:#fff3cd;border:1px solid #ffc107;padding:.5rem .75rem;border-radius:.3rem;margin-bottom:1rem\">");
+            sb.AppendLine("<div style=\"background:#fff3cd;border:1px solid #ffc107;padding:.5rem .75rem;border-radius:.3rem;margin-bottom:1rem\">");
             sb.AppendLine($"<strong class=\"warn\">&#9888; Infrastructure error rate: {FormatPercent(InfrastructureErrorRate)}</strong> — " +
                           "results may be unreliable; consider re-running affected cases.</div>");
         }
 
-        // Per-metric summary table
-        if (metricNames.Count > 0)
+        if (ids.Count > 0)
         {
-            sb.AppendLine("<h2>Metric Summary</h2>");
-            sb.AppendLine("<table><thead><tr><th>Metric</th><th>Pass Rate</th><th>Avg Score</th></tr></thead><tbody>");
-            foreach (var name in metricNames)
+            sb.AppendLine("<h2>Checks</h2>");
+            sb.AppendLine("<table><thead><tr><th>Check</th><th>Pass Rate</th><th>Avg Score</th></tr></thead><tbody>");
+            foreach (var id in ids)
             {
-                var rate = PassRate(name);
-                var avg = AverageScore(name);
+                var rate = PassRate(id);
                 var cls = rate >= 1.0 ? "pass" : rate >= 0.8 ? "" : "fail";
-                sb.AppendLine($"<tr><td>{HtmlEncode(name)}</td>" +
-                              (SaysWhatPassed(name) ? $"<td class=\"{cls}\">{FormatPercent(rate)}</td>" : "<td>—</td>") +
-                              $"<td>{avg:F3}</td></tr>");
+                var scores = Scores(id);
+                sb.AppendLine($"<tr><td>{HtmlEncode(id)}</td>" +
+                              (SaysWhatPassed(id) ? $"<td class=\"{cls}\">{FormatPercent(rate)}</td>" : "<td>—</td>") +
+                              $"<td>{(scores.Count > 0 ? scores.Average().ToString("F3", CultureInfo.InvariantCulture) : "—")}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
         }
 
-        // Per-case results
-        if (Cases.Count > 0)
+        if (Runs.Count > 0)
         {
-            sb.AppendLine("<h2>Cases</h2>");
-            sb.AppendLine("<table><thead><tr><th>Case</th><th>Outcome</th><th>Provider</th><th>Model</th><th>Response Model</th>");
-            foreach (var name in metricNames)
-                sb.AppendLine($"<th>{HtmlEncode(name)}</th>");
-            sb.AppendLine("<th>Task ms</th><th>Eval ms</th></tr></thead><tbody>");
+            sb.AppendLine("<h2>Runs</h2>");
+            sb.AppendLine("<table><thead><tr><th>Case</th><th>Repeat</th><th>Attempts</th><th>Outcome</th><th>Provider</th><th>Model</th><th>Response Model</th>");
+            foreach (var id in ids)
+                sb.AppendLine($"<th>{HtmlEncode(id)}</th>");
+            sb.AppendLine("<th>Turn ms</th></tr></thead><tbody>");
 
-            foreach (var c in Cases)
+            foreach (var run in Runs)
             {
-                sb.AppendLine($"<tr><td>{HtmlEncode(c.Name ?? "(unnamed)")}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(c.Problem is null ? c.Outcome.ToString() : $"{c.Outcome}: {c.Problem.Message}")}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(c.ProviderKey ?? "")}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(c.ModelId ?? "")}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(c.ResponseModelId ?? "")}</td>");
-                foreach (var name in metricNames)
+                sb.AppendLine($"<tr><td>{HtmlEncode(run.CaseId)}</td><td>{run.Repeat}</td><td>{run.Attempts}</td>");
+                sb.AppendLine($"<td>{HtmlEncode(run.Problem is { } problem ? $"{run.Outcome}: {problem.Code}: {problem.Message}" : run.Outcome.ToString())}</td>");
+                sb.AppendLine($"<td>{HtmlEncode(run.Turn?.ProviderKey ?? "")}</td>");
+                sb.AppendLine($"<td>{HtmlEncode(run.Turn?.ModelId ?? "")}</td>");
+                sb.AppendLine($"<td>{HtmlEncode(run.Turn?.ResponseModelId ?? "")}</td>");
+                foreach (var id in ids)
                 {
-                    if (c.EvaluationResult.Metrics.TryGetValue(name, out var metric))
-                    {
-                        var (display, cls) = FormatMetric(metric);
-                        sb.AppendLine($"<td><span class=\"tag tag-{cls}\">{display}</span></td>");
-                    }
-                    else
-                    {
-                        sb.AppendLine("<td>—</td>");
-                    }
+                    sb.AppendLine(run.Checks.FirstOrDefault(check => check.CheckId == id) is { } check
+                        ? $"<td><span class=\"tag tag-{ClassOf(check.Status)}\" title=\"{HtmlEncode(check.Reason ?? "")}\">{HtmlEncode(Display(check))}</span></td>"
+                        : "<td>—</td>");
                 }
-                sb.AppendLine($"<td>{c.TaskDuration.TotalMilliseconds:F0}</td>");
-                sb.AppendLine($"<td>{c.EvaluatorDuration.TotalMilliseconds:F0}</td>");
-                sb.AppendLine("</tr>");
-            }
-            sb.AppendLine("</tbody></table>");
-        }
-
-        // Failures
-        if (Failures.Count > 0)
-        {
-            sb.AppendLine("<h2>Not tested</h2>");
-            sb.AppendLine("<table><thead><tr><th>Case</th><th>Outcome</th><th>Code</th><th>Error</th></tr></thead><tbody>");
-            foreach (var f in Failures)
-            {
-                sb.AppendLine($"<tr><td>{HtmlEncode(f.CaseName ?? "(unnamed)")}</td>" +
-                              $"<td>{HtmlEncode(f.Outcome.ToString())}</td>" +
-                              $"<td>{HtmlEncode(f.Problem.Code)}</td>" +
-                              $"<td>{HtmlEncode(f.Problem.Message)}</td></tr>");
+                sb.AppendLine($"<td>{run.Turn?.Duration.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture) ?? "—"}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
         }
@@ -421,18 +362,21 @@ public sealed class EvaluationReport
     private static string HtmlEncode(string text)
         => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
-    private static (string display, string cls) FormatMetric(EvaluationMetric metric) => metric switch
+    private static string ClassOf(CheckStatus status) => status switch
     {
-        BooleanMetric bm when bm.Value == true  => ("✓", "pass"),
-        BooleanMetric bm when bm.Value == false => ("✗", "fail"),
-        NumericMetric nm when nm.Value.HasValue  => ($"{nm.Value.Value:F2}", nm.GetStatus() is not (CheckStatus.Failed or CheckStatus.Error) ? "pass" : "fail"),
-        _ => ("—", "pass"),
+        CheckStatus.Passed => "pass",
+        CheckStatus.Failed or CheckStatus.Error => "fail",
+        _ => "none",
     };
 
-    // ── Private ───────────────────────────────────────────────────────────────
-
-
-    private sealed record PolicyViolation(string? EvaluatorName, double PassRate, string? Reason);
+    private static string Display(CheckResult check) => check switch
+    {
+        { Status: CheckStatus.Passed or CheckStatus.Failed or CheckStatus.Measured, Metric: NumericMetric { Value: { } number } } => number.ToString("F2", CultureInfo.InvariantCulture),
+        { Status: CheckStatus.Passed } => "✓",
+        { Status: CheckStatus.Failed } => "✗",
+        { Status: CheckStatus.Measured, Metric: StringMetric { Value: { } text } } => text,
+        _ => check.Status.ToString(),
+    };
 }
 
 // ── Built-in report evaluators ────────────────────────────────────────────────
@@ -540,10 +484,10 @@ public sealed class ConfusionMatrixAnalyzer : IReportEvaluator
         int falseNegative = 0;
         int skipped = 0;
 
-        foreach (var reportCase in report.Cases)
+        foreach (var run in report.Runs)
         {
-            if (!TryReadBinaryMetric(reportCase.EvaluationResult, _predictedMetricName, _threshold, _positiveLabel, out bool predicted) ||
-                !TryReadBinaryMetric(reportCase.EvaluationResult, _expectedMetricName, _threshold, _positiveLabel, out bool expected))
+            if (!TryReadBinaryMetric(run, _predictedMetricName, _threshold, _positiveLabel, out bool predicted) ||
+                !TryReadBinaryMetric(run, _expectedMetricName, _threshold, _positiveLabel, out bool expected))
             {
                 skipped++;
                 continue;
@@ -581,14 +525,14 @@ public sealed class ConfusionMatrixAnalyzer : IReportEvaluator
     }
 
     internal static bool TryReadBinaryMetric(
-        EvaluationResult result,
+        CaseRun run,
         string metricName,
         double threshold,
         string positiveLabel,
         out bool value)
     {
         value = false;
-        if (!result.Metrics.TryGetValue(metricName, out var metric))
+        if (run.Checks.FirstOrDefault(check => check.CheckId == metricName)?.Metric is not { } metric)
             return false;
 
         switch (metric)
@@ -636,11 +580,11 @@ public sealed class PrecisionRecallAnalyzer : IReportEvaluator
         var observations = new List<(double Score, bool Expected)>();
         int skipped = 0;
 
-        foreach (var reportCase in report.Cases)
+        foreach (var run in report.Runs)
         {
-            if (!TryReadScore(reportCase.EvaluationResult, _scoreMetricName, out var score) ||
+            if (!TryReadScore(run, _scoreMetricName, out var score) ||
                 !ConfusionMatrixAnalyzer.TryReadBinaryMetric(
-                    reportCase.EvaluationResult,
+                    run,
                     _expectedMetricName,
                     threshold: 0.5,
                     positiveLabel: _positiveLabel,
@@ -670,10 +614,10 @@ public sealed class PrecisionRecallAnalyzer : IReportEvaluator
             details)];
     }
 
-    private static bool TryReadScore(EvaluationResult result, string metricName, out double score)
+    private static bool TryReadScore(CaseRun run, string metricName, out double score)
     {
         score = 0.0;
-        if (!result.Metrics.TryGetValue(metricName, out var metric))
+        if (run.Checks.FirstOrDefault(check => check.CheckId == metricName)?.Metric is not { } metric)
             return false;
 
         switch (metric)
