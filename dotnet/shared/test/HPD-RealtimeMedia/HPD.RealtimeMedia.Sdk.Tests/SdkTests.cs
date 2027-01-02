@@ -145,6 +145,9 @@ public sealed class SdkTests
                 Assert.Equal((string)fixture["expectedBody"]!["sdp"]!, request.Sdp);
                 Assert.Equal((string?)fixture["expectedBody"]!["pc_id"], request.PcId);
                 Assert.Equal((bool?)fixture["expectedBody"]!["restart_pc"], request.RestartPc);
+                Assert.Equal(
+                    fixture["expectedBody"]!["sections"]!.AsObject().Select(named => (named.Key, (string)named.Value!)),
+                    request.Sections!.Select(named => (named.Key, JsonSerializer.SerializeToNode(named.Value, WebRtcCallJsonContext.Default.WebRtcSectionKind)!.GetValue<string>())));
 
                 WebRtcOfferResponse answer = JsonSerializer.Deserialize((string)fixture["responseBody"]!, WebRtcCallJsonContext.Default.WebRtcOfferResponse)!;
                 JsonNode served = JsonNode.Parse(JsonSerializer.Serialize(answer, WebRtcCallJsonContext.Default.WebRtcOfferResponse))!;

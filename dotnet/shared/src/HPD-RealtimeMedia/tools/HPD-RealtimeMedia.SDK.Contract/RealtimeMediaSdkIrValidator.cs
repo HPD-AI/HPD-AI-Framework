@@ -52,10 +52,10 @@ public static class RealtimeMediaSdkIrValidator
                 errors.Add("All operations must share one path, so a client needs a single endpoint URL.");
             }
 
-            RequireProperties(offer.RequestType, ["sdp", "type", "pc_id", "restart_pc"], SendOffer + " request");
+            RequireProperties(offer.RequestType, ["sdp", "sections", "type", "pc_id", "restart_pc"], SendOffer + " request");
             if (offer.SuccessType is not null)
             {
-                RequireProperties(offer.SuccessType, ["sdp", "type", "pc_id"], SendOffer + " response");
+                RequireProperties(offer.SuccessType, ["sdp", "sections", "type", "pc_id"], SendOffer + " response");
             }
 
             RequireProperties(candidates.RequestType, ["pc_id", "candidates"], SendCandidates + " request");

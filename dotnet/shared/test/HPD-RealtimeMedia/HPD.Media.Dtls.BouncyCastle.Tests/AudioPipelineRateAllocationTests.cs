@@ -31,7 +31,7 @@ public sealed class AudioPipelineRateAllocationTests(ITestOutputHelper output)
             return;
         }
 
-        Assert.True(LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = OpusLibrary.Path, Bitrate = 32_000 }, out LibOpusCodecProviderFactory? libopus, out string? error), error);
+        Assert.True(LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = OpusLibrary.Path }, out LibOpusCodecProviderFactory? libopus, out string? error), error);
         using (libopus)
         {
             var capturing = new CapturingFactory(new OpusCodecFactory(libopus!));
@@ -134,9 +134,9 @@ public sealed class AudioPipelineRateAllocationTests(ITestOutputHelper output)
 
         public bool TryCreateDecoder(in EncodedAudioFormat format, out IAudioDecoder decoder) => inner.TryCreateDecoder(format, out decoder);
 
-        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder)
         {
-            if (!inner.TryCreateEncoder(inputFormat, outputFormat, out encoder))
+            if (!inner.TryCreateEncoder(inputFormat, outputFormat, encoding, out encoder))
             {
                 return false;
             }

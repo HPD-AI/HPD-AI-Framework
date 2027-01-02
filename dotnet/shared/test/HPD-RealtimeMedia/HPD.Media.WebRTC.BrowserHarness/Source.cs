@@ -1,4 +1,4 @@
-// The pictures of the video harness, 1280x720, each computable from the video it belongs to and its number, so that both ends
+// The pictures of the video harness, 1280x720 unless --size says otherwise, each computable from the video it belongs to and its number, so that both ends
 // compare what they decode with what was sent. video-source.js has the same generator; a change here is a change there.
 //
 // The top quarter is 20 large blocks, 4 bits saying which video and 16 the frame number. Below it: a background of 16x16 tiles
@@ -14,10 +14,28 @@ internal static class Source
     public const int ServerCamera = 3;
     public const int ServerScreen = 4;
 
-    public const int Width = 1280;
-    public const int Height = 720;
+    public static int Width { get; private set; } = 1280;
+    public static int Height { get; private set; } = 720;
 
-    private const int Top = Height / 4;
+    private static int Top => Height / 4;
+
+    // The noise field, at the left below the flash's top; it and the flash square take the same share of every size.
+    private static int Field => Width / 4;
+    private static int FieldTop => Height / 2;
+    private static int FlashX => Width * 3 / 4;
+    private static int FlashWidth => Width / 5;
+    private static int FlashHeight => Height / 4;
+
+    /// <summary>Sets the size of the pictures, before any is made: 16:9, the width a multiple of 640.</summary>
+    public static void Resize(int width, int height)
+    {
+        if (width <= 0 || width % 640 != 0 || height * 16 != width * 9)
+        {
+            throw new ArgumentException($"The harness's pictures are 640x360 or a multiple of it, not {width}x{height}.");
+        }
+
+        (Width, Height) = (width, height);
+    }
     private const byte Black = 16;
     private const byte White = 235;
 
@@ -69,23 +87,23 @@ internal static class Source
             row.CopyTo(luma.Slice(y * Width, Width));
         }
 
-        for (int by = 0; by < 40; by++)
+        for (int by = 0; by < Field / 8; by++)
         {
-            for (int bx = 0; bx < 40; bx++)
+            for (int bx = 0; bx < Field / 8; bx++)
             {
                 row.Slice(bx * 8, 8).Fill((byte)(60 + (Hash((uint)source, (uint)number, (uint)bx, (uint)by) % 137)));
             }
 
             for (int y = 0; y < 8; y++)
             {
-                row[..320].CopyTo(luma.Slice((360 + (by * 8) + y) * Width, 320));
+                row[..Field].CopyTo(luma.Slice((FieldTop + (by * 8) + y) * Width, Field));
             }
         }
 
         byte flash = number % 30 < 3 ? White : Black;
-        for (int y = 360; y < 540; y++)
+        for (int y = FieldTop; y < FieldTop + FlashHeight; y++)
         {
-            luma.Slice((y * Width) + 960, 256).Fill(flash);
+            luma.Slice((y * Width) + FlashX, FlashWidth).Fill(flash);
         }
     }
 
@@ -105,7 +123,7 @@ internal static class Source
 
     /// <summary>Whether the flash square is lit.</summary>
     public static bool Flash(in VideoFrame frame) =>
-        frame.Y.Data.Span[(frame.Format.Height * 450 / Height * frame.Y.Stride) + (frame.Format.Width * 1088 / Width)] > 128;
+        frame.Y.Data.Span[(frame.Format.Height * 5 / 8 * frame.Y.Stride) + (frame.Format.Width * 17 / 20)] > 128;
 
     /// <summary>
     /// The PSNR of the frame's luma against the picture it says it is, or null when it has another size. A sender's capture may

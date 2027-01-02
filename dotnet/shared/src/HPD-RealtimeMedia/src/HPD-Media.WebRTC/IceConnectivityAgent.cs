@@ -1637,6 +1637,12 @@ internal sealed class IceConsentOptions
     public required TimeSpan DegradedTimeout { get; init; }
 
     public required TimeSpan FailedTimeout { get; init; }
+
+    /// <summary>
+    /// Gets how often a check goes once an answer is missing, from half of <see cref="DegradedTimeout"/> after the last one, or null for
+    /// <see cref="KeepAliveInterval"/>: a few lost checks then do not make the path late, and a path that was gone is found again soon.
+    /// </summary>
+    public TimeSpan? LateCheckInterval { get; init; }
 }
 
 /// <summary>
@@ -1940,20 +1946,31 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
 
     private async Task RunConsentAsync(CancellationToken cancellationToken)
     {
-        TimeSpan tick = consent.DegradedTimeout / 4;
-        if (tick > consent.KeepAliveInterval)
-        {
-            tick = consent.KeepAliveInterval;
-        }
-
-        tick = tick < TimeSpan.FromMilliseconds(10) ? TimeSpan.FromMilliseconds(10) : tick;
-        TimeSpan nextCheckAt = clock.Elapsed + Jittered(consent.KeepAliveInterval);
+        // From here on an answer is missing: a path in order has had one check at least answered since. Asked often then, a path that loses some of
+        // everything is not taken for one that is gone.
+        TimeSpan missing = consent.DegradedTimeout / 2;
+        TimeSpan lastCheckAt = clock.Elapsed;
+        TimeSpan nextCheckAt = lastCheckAt + Jittered(consent.KeepAliveInterval);
         byte[] request = new byte[IceStunMessage.MaxMessageLength];
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await Task.Delay(tick, cancellationToken).ConfigureAwait(false);
+                // Everything is done when it is due, not at a tick after it.
+                TimeSpan lastConsent = TimeSpan.FromTicks(Interlocked.Read(ref lastConsentTicks));
+                TimeSpan now = clock.Elapsed;
+                TimeSpan due = lastConsent + (now - lastConsent < consent.DegradedTimeout ? consent.DegradedTimeout : consent.FailedTimeout);
+                if (consent.SendChecks)
+                {
+                    due = nextCheckAt < due ? nextCheckAt : due;
+                    if (consent.LateCheckInterval is not null && now - lastConsent < missing && lastConsent + missing < due)
+                    {
+                        due = lastConsent + missing;
+                    }
+                }
+
+                TimeSpan wait = due - now;
+                await Task.Delay(wait > TimeSpan.FromMilliseconds(1) ? wait : TimeSpan.FromMilliseconds(1), cancellationToken).ConfigureAwait(false);
                 TimeSpan sinceConsent = clock.Elapsed - TimeSpan.FromTicks(Interlocked.Read(ref lastConsentTicks));
                 if (sinceConsent >= consent.FailedTimeout)
                 {
@@ -1967,10 +1984,22 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                     Transition(PathState.Degraded, "ICE consent is late.");
                 }
 
-                if (consent.SendChecks && clock.Elapsed >= nextCheckAt)
+                if (!consent.SendChecks)
+                {
+                    continue;
+                }
+
+                TimeSpan? often = sinceConsent >= missing ? consent.LateCheckInterval : null;
+                if (often is { } soon && lastCheckAt + soon < nextCheckAt)
+                {
+                    nextCheckAt = lastCheckAt + soon;
+                }
+
+                if (clock.Elapsed >= nextCheckAt)
                 {
                     await SendConsentCheckAsync(request, cancellationToken).ConfigureAwait(false);
-                    nextCheckAt = clock.Elapsed + Jittered(consent.KeepAliveInterval);
+                    lastCheckAt = clock.Elapsed;
+                    nextCheckAt = lastCheckAt + (often ?? Jittered(consent.KeepAliveInterval));
                 }
             }
         }

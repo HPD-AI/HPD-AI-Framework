@@ -1,6 +1,6 @@
 // Hand-written runtime tests of camera, screen, sections, negotiation, refusals, playback and statistics.
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { RealtimeCall, RealtimeMediaError } from '../dist/index.js';
 import {
   FakeElement, FakePeerConnection, FakeStream, FakeTrack, answerTo, answeringServer, cameraStream, fakeDevices,
@@ -62,39 +62,46 @@ test('camera alone offers one video section that sends', async () => {
   assert.deepEqual(sectionsOf(server.posts()[0]), ['audio sendrecv', 'video sendonly']);
 });
 
-test('receiveVideo alone offers two video sections that receive', async () => {
+test('receiveVideo alone offers two video sections that receive, and one for the screen\'s sound', async () => {
   const server = answeringServer();
   await RealtimeCall.connect(options(server, { receiveVideo: true }));
-  assert.deepEqual(sectionsOf(server.posts()[0]), ['audio sendrecv', 'video recvonly', 'video recvonly']);
+  assert.deepEqual(sectionsOf(server.posts()[0]), ['audio sendrecv', 'video recvonly', 'video recvonly', 'audio recvonly']);
+  assert.deepEqual(server.posts()[0].body.sections, { 0: 'voice', 1: 'camera', 2: 'screen', 3: 'screenAudio' });
 });
 
 test('camera and receiveVideo: the first section sends and receives, the second receives', async () => {
   const server = answeringServer();
   await RealtimeCall.connect(options(server, { camera: true, receiveVideo: true }));
-  assert.deepEqual(sectionsOf(server.posts()[0]), ['audio sendrecv', 'video sendrecv', 'video recvonly']);
+  assert.deepEqual(sectionsOf(server.posts()[0]), ['audio sendrecv', 'video sendrecv', 'video recvonly', 'audio recvonly']);
 });
 
-test('shareScreen on an audio call adds the camera section inactive, then the screen section', async () => {
+test('shareScreen on an audio call adds the screen section alone, and names it', async () => {
   const server = answeringServer();
   const call = await RealtimeCall.connect(options(server));
   await call.shareScreen();
-  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video inactive', 'video sendonly']);
-  assert.equal(transceivers()[2].sender.track, devices.tracks[1]);
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video sendonly']);
+  assert.deepEqual(server.posts()[1].body.sections, { 0: 'voice', 1: 'screen' });
+  assert.equal(transceivers()[1].sender.track, devices.tracks[1]);
   assert.equal(devices.tracks[1].contentHint, 'detail');
 });
 
 test('the voice is ranked before the screen, and the screen before the camera, as the server ranks them', async () => {
   const call = await RealtimeCall.connect(options(answeringServer(), { receiveVideo: true }));
   await call.shareScreen();
-  assert.deepEqual(transceivers().map(t => t.init.sendEncodings), [[{ priority: 'high' }], [{ priority: 'low' }], [{ priority: 'medium' }]]);
+  assert.deepEqual(transceivers().map(t => t.init.sendEncodings),
+    [[{ priority: 'high' }], [{ priority: 'low' }], [{ priority: 'medium' }], [{ priority: 'medium', maxBitrate: 128_000 }]]);
 });
 
-test('camera then screen, and screen then camera, end with the camera first and the screen second', async () => {
+test('camera then screen, and screen then camera, name each section for what it is', async () => {
   for (const order of [['setCamera', 'shareScreen'], ['shareScreen', 'setCamera']]) {
     devices = fakeDevices();
-    const call = await RealtimeCall.connect(options(answeringServer()));
+    const server = answeringServer();
+    const call = await RealtimeCall.connect(options(server));
     for (const method of order) await call[method](true);
-    const [, camera, screen] = transceivers();
+    const names = order[0] === 'setCamera' ? ['camera', 'screen'] : ['screen', 'camera'];
+    assert.deepEqual(server.posts().at(-1).body.sections, { 0: 'voice', 1: names[0], 2: names[1] }, order.join());
+    const camera = transceivers()[1 + names.indexOf('camera')];
+    const screen = transceivers()[1 + names.indexOf('screen')];
     assert.equal(camera.sender.track, call.localCamera.getTracks()[0], order.join());
     assert.equal(screen.sender.track, call.localScreen.getTracks()[0], order.join());
     assert.deepEqual(directions(), ['audio sendrecv', 'video sendonly', 'video sendonly'], order.join());
@@ -103,12 +110,20 @@ test('camera then screen, and screen then camera, end with the camera first and 
   }
 });
 
+test('a page with a screen and no microphone or camera names its one section screen', async () => {
+  const server = answeringServer();
+  const call = await RealtimeCall.connect(options(server, { microphone: false, receiveAudio: false, receiveVideo: false, camera: true }));
+  await call.setCamera(false);
+  await call.shareScreen();
+  assert.deepEqual(server.posts().at(-1).body.sections, { 0: 'camera', 1: 'screen' });
+});
+
 test('with receiveVideo the screen share sends and receives on the second section', async () => {
   const call = await RealtimeCall.connect(options(answeringServer(), { receiveVideo: true }));
   await call.shareScreen();
-  assert.deepEqual(directions(), ['audio sendrecv', 'video recvonly', 'video sendrecv']);
+  assert.deepEqual(directions(), ['audio sendrecv', 'video recvonly', 'video sendrecv', 'audio recvonly']);
   await call.stopScreenShare();
-  assert.deepEqual(directions(), ['audio sendrecv', 'video recvonly', 'video recvonly']);
+  assert.deepEqual(directions(), ['audio sendrecv', 'video recvonly', 'video recvonly', 'audio recvonly']);
   assert.equal(devices.tracks[1].stopped, true);
   assert.equal(call.localScreen, null);
 });
@@ -279,20 +294,21 @@ test('the browser\'s own "Stop sharing" ends the share: local null, a new offer,
   devices.tracks[1].end();
   await until(() => server.posts().length === 3, 'the offer that stops the share');
 
-  assert.deepEqual(local, [{ kind: 'screen', stream: null }]);
+  assert.deepEqual(local, [{ kind: 'screen', stream: null, interrupted: false }]);
   assert.equal(call.localScreen, null);
-  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive', 'video inactive']);
+  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive']);
 });
 
-test('an unplugged camera is reported and can be turned on again', async () => {
-  const call = await RealtimeCall.connect(options(answeringServer(), { camera: true }));
+test('an ended camera of the page\'s own stream is reported and can be turned on again', async () => {
+  const stream = cameraStream();
+  const call = await RealtimeCall.connect(options(answeringServer(), { camera: stream }));
   const local = [];
   call.on('local', event => local.push([event.kind, event.stream !== null]));
-  devices.tracks[1].end();
+  stream.getTracks()[0].end();
   await until(() => transceivers()[1].direction === 'inactive' && local.length === 1);
   assert.deepEqual(local, [['video', false]]);
-  await call.setCamera(true);
-  assert.equal(transceivers()[1].sender.track, devices.tracks[2]);
+  await call.setCamera({ width: 640 });
+  assert.equal(transceivers()[1].sender.track, devices.tracks[1]);
 });
 
 // --- the server's media ------------------------------------------------------------------------------------------
@@ -305,7 +321,7 @@ test('track events are by section, and end when an answer takes the direction aw
     receiveVideo: true, videoElement: video, screenElement: screen,
     on: { track: event => events.push([event.kind, event.stream !== null]) },
   }));
-  assert.deepEqual(events, [['audio', true], ['video', true], ['screen', true]], 'raised during connect');
+  assert.deepEqual(events, [['audio', true], ['video', true], ['screen', true], ['screenAudio', true]], 'raised during connect');
   const [audio, camera, share] = transceivers().map(t => t.receiver.track);
   assert.deepEqual(video.srcObject.getTracks(), [audio, camera]);
   assert.deepEqual(screen.srcObject.getTracks(), [share], 'the screen never goes to the voice\'s element');
@@ -346,6 +362,7 @@ test('playback false plays nothing, in any element', async () => {
 });
 
 test('without a videoElement the voice plays in a hidden audio element; with receiveAudio false elements are muted', async () => {
+  FakePeerConnection.answer = (t, index) => index === 3 ? 'inactive' : 'sendrecv';
   const made = [];
   globalThis.document = { createElement: () => { const element = new FakeElement(); made.push(element); return element; }, body: { appendChild() {} } };
   try {
@@ -468,6 +485,298 @@ test('audio and video both refused: connect rejects', async () => {
   assert.ok(devices.tracks.every(track => track.stopped));
 });
 
+// --- the sound of a shared screen --------------------------------------------------------------------------------
+
+/** A browser that gives a screen's sound, and says of itself whether it can keep the page's own out of it. */
+function sharing(restrictOwnAudio) {
+  devices.screenSound = true;
+  Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getSupportedConstraints: () => (restrictOwnAudio ? { restrictOwnAudio: true } : {}) },
+  });
+}
+afterEach(() => { delete globalThis.navigator.mediaDevices; });
+
+/** The sections of an offer or a description, as their text. */
+const media = sdp => sdp.split(/(?=^m=)/m).slice(1);
+const stereo = sdp => media(sdp).map(section => /[ ;]stereo=1/.test(section));
+/** The server's answer to the second audio section, which is the screen's sound. */
+const answerScreenSound = answer => () => {
+  FakePeerConnection.answer = (t, index, peer) =>
+    t.kind === 'audio' && index > peer.transceivers.findIndex(other => other.kind === 'audio') ? answer : 'sendrecv';
+};
+const soundOf = () => transceivers().filter(t => t.kind === 'audio')[1];
+const shared = () => devices.tracks.slice(1);
+const localEvents = call => {
+  const events = [];
+  call.on('local', event => events.push([event.kind, event.stream !== null]));
+  return events;
+};
+
+test('shareScreen asks for the sound, with every setting stated, and offers it in a section of its own', async () => {
+  for (const [restricts, processing] of [
+    [false, { echoCancellation: true }],
+    [true, { echoCancellation: false, restrictOwnAudio: true }],
+  ]) {
+    devices = fakeDevices();
+    sharing(restricts);
+    const server = answeringServer();
+    const call = await RealtimeCall.connect(options(server));
+    const local = localEvents(call);
+    await call.shareScreen();
+    assert.deepEqual(devices.requests[1], {
+      video: true, audio: { noiseSuppression: false, autoGainControl: false, channelCount: 2, ...processing },
+    });
+    const [picture, sound] = shared();
+    assert.deepEqual(local, [['screen', true], ['screenAudio', true]]);
+    assert.deepEqual(directions(), ['audio sendrecv', 'video sendonly', 'audio sendonly']);
+    assert.deepEqual(server.posts()[1].body.sections, { 0: 'voice', 1: 'screen', 2: 'screenAudio' });
+    const [voice, screen, screenSound] = transceivers();
+    assert.equal(screen.sender.track, picture);
+    assert.equal(screenSound.sender.track, sound);
+    assert.deepEqual(screenSound.init.sendEncodings, [{ priority: 'medium', maxBitrate: 128_000 }]);
+    assert.equal(screenSound.init.streams[0], screen.init.streams[0], 'the screen and its sound are one stream');
+    assert.notEqual(screenSound.init.streams[0], voice.init.streams[0]);
+  }
+});
+
+test('shareScreen with audio false asks for no sound and offers none', async () => {
+  sharing(true);
+  const server = answeringServer();
+  const call = await RealtimeCall.connect(options(server));
+  await call.shareScreen({ audio: false });
+  assert.deepEqual(devices.requests[1], { video: true, audio: false });
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video sendonly']);
+  assert.equal(devices.tracks.length, 2);
+});
+
+test('a browser that gives no sound shares the picture all the same', async () => {
+  const server = answeringServer();
+  const call = await RealtimeCall.connect(options(server));
+  const local = localEvents(call);
+  const errors = [];
+  call.on('error', error => errors.push(error));
+  await call.shareScreen();
+  assert.deepEqual(local, [['screen', true]]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video sendonly']);
+});
+
+test('a stream of the page\'s is shared with its sound, or without, and never stopped', async () => {
+  const server = answeringServer();
+  const call = await RealtimeCall.connect(options(server));
+  const [picture, sound] = [new FakeTrack('video'), new FakeTrack('audio')];
+  await call.shareScreen(new FakeStream([picture, sound]));
+  assert.equal(devices.requests.length, 1, 'nothing is captured');
+  assert.equal(transceivers()[1].sender.track, picture);
+  assert.equal(soundOf().sender.track, sound);
+  assert.equal(picture.contentHint, '', 'a track of the page\'s is left as it is');
+
+  const silent = new FakeTrack('video');
+  const local = localEvents(call);
+  await call.shareScreen(new FakeStream([silent]));
+  assert.deepEqual(local, [['screen', true], ['screenAudio', false]]);
+  assert.equal(transceivers()[1].sender.track, silent);
+  assert.equal(soundOf().sender.track, null);
+  assert.equal(soundOf().direction, 'inactive');
+  await call.stopScreenShare();
+  await call.close();
+  assert.ok([picture, sound, silent].every(track => !track.stopped));
+
+  await assert.rejects(RealtimeCall.connect(options(server)).then(other => other.shareScreen(new FakeStream([sound]))), reason('media_unavailable'));
+});
+
+test('shareScreen() after a stream was shared captures anew', async () => {
+  const call = await RealtimeCall.connect(options(answeringServer()));
+  await call.shareScreen(new FakeStream([new FakeTrack('video')]));
+  await call.stopScreenShare();
+  await call.shareScreen();
+  assert.deepEqual(devices.requests.at(-1), { video: true, audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 2 } });
+});
+
+test('the end of either track, or stopScreenShare, ends both, with one offer', async () => {
+  for (const end of ['picture', 'sound', 'stop']) {
+    devices = fakeDevices();
+    sharing(false);
+    const server = answeringServer();
+    const call = await RealtimeCall.connect(options(server));
+    await call.shareScreen();
+    const [picture, sound] = shared();
+    const local = localEvents(call);
+    if (end === 'stop') {
+      await call.stopScreenShare();
+    } else {
+      (end === 'picture' ? picture : sound).end();
+      await until(() => server.posts().length === 3, 'the offer that stops the share');
+    }
+    await tick();
+    assert.ok(picture.stopped && sound.stopped, end);
+    assert.deepEqual(local, [['screen', false], ['screenAudio', false]], end);
+    assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive', 'audio inactive'], end);
+    assert.equal(server.posts().length, 3, end);
+  }
+});
+
+test('a server that takes no screen sound, answering inactive or refusing it, leaves the picture and video alone', async () => {
+  for (const answer of ['inactive', 'refuse']) {
+    for (const receiveVideo of [false, true]) {
+      devices = fakeDevices();
+      FakePeerConnection.instances = [];
+      sharing(false);
+      answerScreenSound(answer)();
+      const errors = [];
+      const server = answeringServer();
+      const call = await RealtimeCall.connect(options(server, { receiveVideo, on: { error: error => errors.push(error.reason) } }));
+      const local = localEvents(call);
+      await call.shareScreen();
+      const [picture, sound] = shared();
+      const what = `${answer}, receiveVideo ${receiveVideo}`;
+      assert.ok(sound.stopped && !picture.stopped, what);
+      assert.deepEqual(local, [['screen', true], ['screenAudio', true], ['screenAudio', false]], what);
+      assert.deepEqual(errors, [], what);
+      assert.equal(call.videoRefused, false, what);
+      assert.equal(call.audioRefused, false, what);
+      assert.equal(call.remoteScreenAudio, null, what);
+      assert.ok(call.localScreen, what);
+      await call.setCamera(true);
+      await call.setReceiveVideo(true);
+      // And again: the same, with no error.
+      await call.stopScreenShare();
+      await call.shareScreen();
+      assert.ok(devices.tracks.at(-1).stopped, what);
+      assert.deepEqual(errors, [], what);
+      await call.close();
+    }
+  }
+});
+
+test('video refused stops the screen\'s sound with its picture', async () => {
+  sharing(false);
+  const call = await RealtimeCall.connect(options(answeringServer()));
+  refuse('video')();
+  await assert.rejects(call.shareScreen(), reason('media_not_supported'));
+  assert.ok(shared().every(track => track.stopped));
+});
+
+test('stereo=1 is written into the section of the screen\'s sound, and into no other, also in later offers', async () => {
+  const call = await RealtimeCall.connect(options(answeringServer(), { receiveVideo: true }));
+  const local = () => pc().localDescription.sdp;
+  assert.deepEqual(stereo(local()), [false, false, false, true]);
+  assert.match(media(local())[3], /^a=fmtp:111 minptime=10;useinbandfec=1;stereo=1\r$/m);
+  await call.setCamera(true);
+  assert.deepEqual(stereo(local()), [false, false, false, true]);
+
+  // A section that is new in a later offer, on a call with a voice already in place.
+  sharing(false);
+  const other = await RealtimeCall.connect(options(answeringServer()));
+  assert.deepEqual(stereo(local()), [false]);
+  await other.shareScreen();
+  assert.deepEqual(stereo(local()), [false, false, true]);
+});
+
+test('the server\'s screen sound plays in an element of its own, and screenElement stays muted', async () => {
+  const made = [];
+  globalThis.document = { createElement: () => { const element = new FakeElement(); made.push(element); return element; }, body: { appendChild() {} } };
+  try {
+    const video = new FakeElement();
+    const screen = new FakeElement();
+    const events = [];
+    const call = await RealtimeCall.connect(options(answeringServer(), {
+      receiveAudio: false, receiveVideo: true, videoElement: video, screenElement: screen,
+      on: { track: event => events.push([event.kind, event.stream !== null]) },
+    }));
+    const sound = soundOf().receiver.track;
+    assert.equal(made.length, 1);
+    assert.deepEqual(made[0].srcObject.getTracks(), [sound]);
+    assert.equal(made[0].muted, false, 'receiveAudio is the voice only');
+    assert.equal(screen.muted, true);
+    assert.deepEqual(screen.srcObject.getTracks().map(t => t.kind), ['video']);
+    assert.ok(!video.srcObject.getTracks().includes(sound));
+    assert.deepEqual(call.remoteScreenAudio.getTracks(), [sound]);
+    assert.deepEqual(events.filter(([kind]) => kind === 'screenAudio'), [['screenAudio', true]]);
+
+    await call.setReceiveVideo(false);
+    assert.equal(call.remoteScreenAudio, null);
+    assert.equal(made[0].srcObject, null);
+    assert.deepEqual(events.filter(([kind]) => kind === 'screenAudio'), [['screenAudio', true], ['screenAudio', false]]);
+    await call.setReceiveVideo(true);
+    assert.deepEqual(made[0].srcObject.getTracks(), [sound]);
+    await call.close();
+    assert.equal(made[0].removed, true);
+    assert.equal(made[0].srcObject, null);
+
+    await RealtimeCall.connect(options(answeringServer(), { playback: false, receiveVideo: true }));
+    assert.equal(made.length, 1, 'playback false plays nothing');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('screen sound the browser will not play is blocked, the picture plays, and startPlayback plays it', async () => {
+  const made = [];
+  globalThis.document = {
+    createElement: () => { const element = new FakeElement(); element.blocked = true; made.push(element); return element; },
+    body: { appendChild() {} },
+  };
+  try {
+    const screen = new FakeElement();
+    const video = new FakeElement();
+    const playback = [];
+    const call = await RealtimeCall.connect(options(answeringServer(), {
+      receiveVideo: true, videoElement: video, screenElement: screen, on: { playback: state => playback.push(state) },
+    }));
+    await until(() => playback.includes('blocked'));
+    assert.equal(screen.plays, 1);
+    assert.deepEqual(playback, ['playing', 'blocked'], 'the pictures play');
+    made[0].blocked = false;
+    const plays = made[0].plays;
+    const started = call.startPlayback();
+    assert.equal(made[0].plays, plays + 1, 'called synchronously, inside the click');
+    await started;
+    assert.deepEqual(playback, ['playing', 'blocked', 'playing']);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('after a lost call the screen\'s sound goes on in the new one, and a share that ended meanwhile ends as a whole', async () => {
+  for (const ended of [false, true]) {
+    devices = fakeDevices();
+    FakePeerConnection.instances = [];
+    sharing(false);
+    const server = losingServer();
+    const call = await RealtimeCall.connect(options(server, { receiveVideo: true }));
+    await call.shareScreen();
+    const [picture, sound] = shared();
+    const local = localEvents(call);
+    // As after sleep: ended without an event, and only the sound.
+    if (ended) sound.stop();
+    server.lose();
+    await call.restart();
+    assert.equal(pcs().length, 2);
+    assert.equal(transceivers()[2].sender.track, ended ? null : picture);
+    assert.equal(soundOf().sender.track, ended ? null : sound);
+    assert.equal(picture.stopped, ended);
+    assert.deepEqual(local, ended ? [['screen', false], ['screenAudio', false]] : []);
+    assert.deepEqual(server.posts().at(-1).body.sections, { 0: 'voice', 1: 'camera', 2: 'screen', 3: 'screenAudio' });
+    assert.deepEqual(stereo(pc().localDescription.sdp), [false, false, false, true]);
+    await call.close();
+    assert.ok(picture.stopped && sound.stopped);
+  }
+});
+
+test('the screen\'s sound has statistics of its own', async () => {
+  const call = await RealtimeCall.connect(options(answeringServer(), { receiveVideo: true }));
+  const sound = soundOf();
+  sound.receiver.stats = new Map([['i', { id: 'i', type: 'inbound-rtp', packetsReceived: 90, packetsLost: 1, packetsDiscarded: 0, jitter: 0.002, codecId: 'c' }], ['c', { id: 'c', type: 'codec', mimeType: 'audio/opus' }]]);
+  sound.sender.stats = new Map([['o', { id: 'o', type: 'outbound-rtp', packetsSent: 70 }]]);
+  transceivers()[0].sender.stats = new Map([['o', { id: 'o', type: 'outbound-rtp', packetsSent: 40 }]]);
+  const stats = await call.stats();
+  assert.deepEqual(stats.screenAudio, { receivedPackets: 90, lostPackets: 1, droppedPackets: 0, sentPackets: 70, jitter: 0.002, codec: 'audio/opus' });
+  assert.equal(stats.audio.sentPackets, 40);
+  assert.equal(stats.audio.receivedPackets, 0);
+});
+
 // --- restart -----------------------------------------------------------------------------------------------------
 
 function losingServer() {
@@ -494,7 +803,7 @@ test('after a lost call, camera and screen go on with the same tracks in the sam
 
   assert.equal(pcs().length, 2);
   assert.deepEqual(transceivers().map(t => t.sender.track), tracks);
-  assert.deepEqual(sectionsOf(server.posts().at(-1)), ['audio sendrecv', 'video sendrecv', 'video sendrecv']);
+  assert.deepEqual(sectionsOf(server.posts().at(-1)), ['audio sendrecv', 'video sendrecv', 'video sendrecv', 'audio recvonly']);
   assert.equal(devices.tracks.length, 3, 'nothing was opened again');
   assert.ok(call.remoteScreen);
 });

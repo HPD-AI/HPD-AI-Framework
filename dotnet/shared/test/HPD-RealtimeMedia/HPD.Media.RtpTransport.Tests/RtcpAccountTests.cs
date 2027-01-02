@@ -421,10 +421,11 @@ public sealed class RtcpAccountTests
         await SendFirstCompoundAsync(kit);
         Assert.False(kit.Transport.Statistics.ReducedSizeFallback);
 
-        kit.Transport.ReportNackRound(retransmissionObserved: false, peerHearsOurRtcp: true);
-        kit.Transport.ReportNackRound(retransmissionObserved: false, peerHearsOurRtcp: true);
-        Assert.False(kit.Transport.Statistics.ReducedSizeFallback);
-        kit.Transport.ReportNackRound(retransmissionObserved: false, peerHearsOurRtcp: true);
+        for (int round = 1; round <= 3; round++)
+        {
+            Assert.False(kit.Transport.Statistics.ReducedSizeFallback);
+            Unanswered(kit.Transport, kit.Time);
+        }
 
         Assert.True(kit.Transport.Statistics.ReducedSizeFallback);
         int before = kit.Path.SentCount;
@@ -438,23 +439,49 @@ public sealed class RtcpAccountTests
     }
 
     [Fact]
-    public async Task ARetransmissionInBetween_ResetsTheCount_AndADeafPeerIsNotAReducedSizeProblem()
+    public async Task ARetransmissionInBetween_OrASilentPath_ResetsTheCount()
     {
         await using FeedbackKit kit = FeedbackKit.Create(reducedSize: true);
 
-        kit.Transport.ReportNackRound(false, true);
-        kit.Transport.ReportNackRound(false, true);
-        kit.Transport.ReportNackRound(retransmissionObserved: true, peerHearsOurRtcp: true);
-        kit.Transport.ReportNackRound(false, true);
-        kit.Transport.ReportNackRound(false, true);
+        Unanswered(kit.Transport, kit.Time);
+        Unanswered(kit.Transport, kit.Time);
+        kit.Transport.ReportNackRound(retransmissionObserved: true);
+        Unanswered(kit.Transport, kit.Time);
+        Unanswered(kit.Transport, kit.Time);
+        kit.Transport.SetMediaHeld(true);
+        kit.Transport.SetMediaHeld(false);
+        Unanswered(kit.Transport, kit.Time);
+        Unanswered(kit.Transport, kit.Time);
+
         Assert.False(kit.Transport.Statistics.ReducedSizeFallback);
+    }
+
+    [Fact]
+    public async Task RoundsCount_OnlyWhenThePeerGotAReportSentAfterThem_AndOnceForEach()
+    {
+        await using FeedbackKit kit = FeedbackKit.Create(reducedSize: true);
 
         for (int i = 0; i < 10; i++)
         {
-            kit.Transport.ReportNackRound(false, peerHearsOurRtcp: false);
+            kit.Transport.ReportNackRound(retransmissionObserved: false);
+            kit.Time.Advance(TimeSpan.FromMilliseconds(40));
+            kit.Transport.OnPeerHeard(TimeSpan.FromSeconds(1), kit.Time.GetTimestamp());      // of a report from before the rounds
+        }
+
+        for (int i = 0; i < 10; i++)
+        {
+            kit.Transport.OnPeerHeard(TimeSpan.FromMilliseconds(10), kit.Time.GetTimestamp());
         }
 
         Assert.False(kit.Transport.Statistics.ReducedSizeFallback);
+    }
+
+    /// <summary>A round that gets no answer, and a report sent after it that the peer got.</summary>
+    private static void Unanswered(RtpTransport transport, ManualTimeProvider time)
+    {
+        transport.ReportNackRound(retransmissionObserved: false);
+        time.Advance(TimeSpan.FromMilliseconds(40));
+        transport.OnPeerHeard(TimeSpan.FromMilliseconds(10), time.GetTimestamp());
     }
 
     [Fact]
@@ -474,7 +501,7 @@ public sealed class RtcpAccountTests
         {
             for (int i = 0; i < 6; i++)
             {
-                transport.ReportNackRound(false, true);
+                Unanswered(transport, time);
             }
 
             CapturedLog log = Assert.Single(logs.Logs, static l => l.Id.Id == 5852);

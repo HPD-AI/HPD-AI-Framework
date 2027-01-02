@@ -589,7 +589,7 @@ public sealed partial class CallHost : IAsyncDisposable
         metrics.CallDuration.Record(seconds, running.RouteTag, running.DirectionTag, endTag);
         try
         {
-            long dropped = call.Audio.Statistics.DroppedPackets;
+            long dropped = call.Audios.Sum(static audio => audio.Statistics.DroppedPackets);
             if (dropped > 0)
             {
                 metrics.AudioPacketsLost.Add(dropped, running.RouteTag);

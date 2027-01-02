@@ -15,6 +15,14 @@ on:
         description: With pbx_probe, the milliseconds that packets take from the runner to the PBXs
         type: number
         default: 0
+      browser_paths:
+        description: Only run these browser paths (such as "b5 s2"), in every browser
+        type: string
+        default: ''
+      browser_repeat:
+        description: With browser_paths, how often each runs
+        type: number
+        default: 5
   push:
     branches:
       - 'hpd/realtime-media-**'
@@ -41,14 +49,14 @@ env:
 jobs:
   packages:
     name: Packages
-    if: ${{ !inputs.pbx_probe }}
+    if: ${{ !inputs.pbx_probe && !inputs.browser_paths }}
     uses: ./.github/workflows/pack-realtime-media-nuget.yml
     with:
       version: 0.0.0-ci.${{ github.run_number }}
 
   umbrella:
     name: HPD-AI umbrella build
-    if: ${{ !inputs.pbx_probe }}
+    if: ${{ !inputs.pbx_probe && !inputs.browser_paths }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -74,7 +82,7 @@ jobs:
 
   macos-suite:
     name: macOS arm64 suite and AOT smoke
-    if: ${{ !inputs.pbx_probe }}
+    if: ${{ !inputs.pbx_probe && !inputs.browser_paths }}
     runs-on: macos-latest
     timeout-minutes: 240
     steps:
@@ -192,7 +200,7 @@ jobs:
 
   chrome-interop:
     name: Chrome interop (${{ matrix.os }})
-    if: ${{ !inputs.pbx_probe }}
+    if: ${{ !inputs.pbx_probe && !inputs.browser_paths }}
     strategy:
       fail-fast: false
       matrix:
@@ -244,46 +252,36 @@ jobs:
           echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}" >> "$GITHUB_ENV"
           dotnet build "$HARNESS" -c Release
           (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
-          npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"
 
+      # Over WebDriver, with the runner's own Chrome and chromedriver.
       - name: Chrome interop (design 12.4)
         run: |
           google-chrome --version 2>/dev/null || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version || true
-          PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/chrome-interop.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-interop"
-
-      # Browser video, both directions, on the libvpx staged above (the harness's build output carries it). Runs even when
-      # the interop checks fail, so both report.
-      - name: Chrome video acceptance (V-S5 design 8)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        # On the Mac, at the priority of a program in use: see the script.
-        run: |
-          foreground=(); if [ "$RUNNER_OS" = "macOS" ]; then foreground=("$HARNESS/ci/mac-foreground.sh"); fi
-          export PLAYWRIGHT_DIR="$RUNNER_TEMP/pw"
-          ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/chrome-video.mjs" --channel chrome --out "$RUNNER_TEMP/chrome-video"
+          node "$HARNESS/ci/chrome-interop.mjs" --out "$RUNNER_TEMP/chrome-interop"
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: chrome-interop-${{ matrix.rid }}
-          path: |
-            ${{ runner.temp }}/chrome-interop
-            ${{ runner.temp }}/chrome-video
+          path: ${{ runner.temp }}/chrome-interop
 
-  # One call each with the browsers Chrome does not stand for, through the runners' own browsers and WebDrivers (V-S6 design 7.3).
-  # Nothing is downloaded for them, and a browser that does not start fails the job.
-  browser-call:
-    name: ${{ matrix.browser }} call (${{ matrix.os }})
+  # Every browser path of video and recovery, in each browser, through the runners' own browsers and WebDrivers (V-S5 design 8,
+  # V-S8 designs 6 and 7). Nothing is downloaded for them, and a browser that does not start fails the job. What a browser cannot
+  # do is reported as not run. About 25 minutes of paths; the recovery paths' cuts of 25 and 60 s are more than half.
+  browser-video:
+    name: ${{ matrix.browser }} video and recovery (${{ matrix.os }})
     if: ${{ !inputs.pbx_probe }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { browser: firefox, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so }
-          - { browser: safari, os: macos-latest, rid: osx-arm64, lib: libopus.dylib }
+          - { browser: chrome, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so, limit: 55, minutes: 40, quiet: 0 }
+          - { browser: firefox, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so, limit: 55, minutes: 40, quiet: 0 }
+          - { browser: chrome, os: macos-latest, rid: osx-arm64, lib: libopus.dylib, limit: 55, minutes: 45, quiet: 60 }
+          - { browser: safari, os: macos-latest, rid: osx-arm64, lib: libopus.dylib, limit: 55, minutes: 40, quiet: 15 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.limit }}
     env:
       HARNESS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness
     steps:
@@ -325,38 +323,59 @@ jobs:
           (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
 
       # The runner has no sound device, and Firefox runs an AudioContext by the clock of one.
-      - name: A silent sound device (Linux)
-        if: runner.os == 'Linux'
+      - name: A silent sound device (Firefox)
+        if: matrix.browser == 'firefox'
         timeout-minutes: 5
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils < /dev/null
-          mkdir -p "$RUNNER_TEMP/browser-call" "$RUNNER_TEMP/pulse"
+          mkdir -p "$RUNNER_TEMP/browser-video" "$RUNNER_TEMP/pulse"
           echo "PULSE_SERVER=unix:$RUNNER_TEMP/pulse/native" >> "$GITHUB_ENV"
           export PULSE_SERVER="unix:$RUNNER_TEMP/pulse/native"
           # Only the modules named here: the usual set looks for devices and a session bus, which the runner lacks.
           nohup pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
             --load="module-native-protocol-unix socket=$RUNNER_TEMP/pulse/native auth-anonymous=1" \
-            --load="module-null-sink sink_name=silent" < /dev/null > "$RUNNER_TEMP/browser-call/pulseaudio.log" 2>&1 &
+            --load="module-null-sink sink_name=silent" < /dev/null > "$RUNNER_TEMP/browser-video/pulseaudio.log" 2>&1 &
           for _ in $(seq 20); do timeout 3 pactl info && exit 0; sleep 0.5; done
-          cat "$RUNNER_TEMP/browser-call/pulseaudio.log"
+          cat "$RUNNER_TEMP/browser-video/pulseaudio.log"
           exit 1
 
-      - name: One call with ${{ matrix.browser }}
-        timeout-minutes: 10
+      # On the libvpx staged above (the harness's build output carries it). The Mac's pictures are smaller: the script's default.
+      # quiet: how long each path may wait for a Mac runner that is busy with programs of its own.
+      - name: Video and recovery in ${{ matrix.browser }}
+        timeout-minutes: ${{ matrix.minutes }}
+        # On the Mac, at the priority of a program in use: see the script.
+        env:
+          BROWSER_PATHS: ${{ inputs.browser_paths }}
+          BROWSER_REPEAT: ${{ inputs.browser_repeat }}
         run: |
           foreground=(); if [ "$RUNNER_OS" = "macOS" ]; then foreground=("$HARNESS/ci/mac-foreground.sh"); fi
-          ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/browser-call.mjs" --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/browser-call"
+          status=0
+          run() { ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/browser-video.mjs" --browser ${{ matrix.browser }} --quiet-wait ${{ matrix.quiet }} "$@" || status=1; }
+          # Path b5 has HPD decode four pictures and encode four, beside two pages that do the same: more than the runner's four
+          # processors do at 1280x720.
+          if [ -n "$BROWSER_PATHS" ]; then
+            for path in $BROWSER_PATHS; do
+              size=(); if [ "$path" = b5 ]; then size=(--size 640x360); fi
+              for ((i = 1; i <= BROWSER_REPEAT; i++)); do
+                run --paths "$path" ${size[@]+"${size[@]}"} --out "$RUNNER_TEMP/browser-video/$path-$i"
+              done
+            done
+            exit $status
+          fi
+          run --without b5 --out "$RUNNER_TEMP/browser-video"
+          run --paths b5 --size 640x360 --out "$RUNNER_TEMP/browser-video/b5"
+          exit $status
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-call-${{ matrix.browser }}
-          path: ${{ runner.temp }}/browser-call
+          name: browser-video-${{ matrix.browser }}-${{ matrix.rid }}
+          path: ${{ runner.temp }}/browser-video
 
   video-natives:
     name: Video natives (${{ matrix.rid }})
-    if: ${{ !inputs.pbx_probe }}
+    if: ${{ !inputs.pbx_probe && !inputs.browser_paths }}
     strategy:
       fail-fast: false
       matrix:
@@ -502,7 +521,7 @@ jobs:
 
   linux-interop:
     name: Linux Docker interop (LiveKit, PBX)
-    if: ${{ !inputs.pbx_probe }}
+    if: ${{ !inputs.pbx_probe && !inputs.browser_paths }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -560,10 +579,9 @@ jobs:
         run: |
           (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
           (cd "$HARNESS/ci" && npm ci)
-          npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"
           dotnet build "$HARNESS" -c Release
           google-chrome --version || true
-          PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/livekit-chrome.mjs" --channel chrome --quiet-wait 60 --out "$GITHUB_WORKSPACE/test-logs/livekit-chrome"
+          node "$HARNESS/ci/livekit-chrome.mjs" --quiet-wait 60 --out "$GITHUB_WORKSPACE/test-logs/livekit-chrome"
 
       - name: Start the PBXs
         working-directory: ${{ env.RM_TESTS }}/HPD.Calls.Sip.Tests/Interop/pbx

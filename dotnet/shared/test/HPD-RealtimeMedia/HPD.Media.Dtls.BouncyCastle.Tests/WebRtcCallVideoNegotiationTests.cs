@@ -70,9 +70,9 @@ public sealed class WebRtcCallVideoNegotiationTests
 
         string offer = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n" + video;
 
-        await using WebRtcCall call = await WebRtcCall.AnswerAsync(offer, Options(new FakeVideoCodecs()));
+        await using WebRtcCall call = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = offer }, Options(new FakeVideoCodecs()));
 
-        string answered = call.LocalDescription[call.LocalDescription.IndexOf("m=video", StringComparison.Ordinal)..];
+        string answered = call.LocalDescription.Sdp[call.LocalDescription.Sdp.IndexOf("m=video", StringComparison.Ordinal)..];
         Assert.StartsWith("m=video 9 UDP/TLS/RTP/SAVPF 104 105\r\n", answered, StringComparison.Ordinal);
         Assert.Contains("a=rtpmap:104 VP8/90000\r\n", answered, StringComparison.Ordinal);
         Assert.Contains("a=sendrecv\r\n", answered, StringComparison.Ordinal);
@@ -214,7 +214,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         WebRtcTransceiver microphone = peer.AddAudio();
         WebRtcTransceiver sharedSound = peer.AddAudio();
         WebRtcTransceiver camera = peer.AddVideo();
-        WebRtcTransceiver screen = peer.AddVideo();
+        WebRtcTransceiver screen = peer.AddScreen();
         WebRtcTransceiver third = peer.AddVideo();
         await peer.OfferAsync(Options(new FakeVideoCodecs()));
 
@@ -257,7 +257,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         peer.AddAudio();
         WebRtcTransceiver refused = peer.AddVideo();
         refused.SetCodecPreferences([BrowserPeer.H264]);
-        WebRtcTransceiver screen = peer.AddVideo();
+        WebRtcTransceiver screen = peer.AddScreen();
         WebRtcCall call = await peer.OfferAsync(Options(new FakeVideoCodecs()));
         await peer.ConnectedAsync();
         Assert.Null(peer.Answered(refused));
@@ -350,7 +350,7 @@ public sealed class WebRtcCallVideoNegotiationTests
                 call.Video.Outbound.TryWrite(WebRtcCallVideoTests.Picture(1));
                 peer.AddVideo();
                 WebRtcLocalOffer offer = await peer.Connection.CreateOfferAsync();
-                Task renegotiation = Task.Run(() => call.RenegotiateAsync(offer.Description.Sdp));
+                Task renegotiation = Task.Run(() => call.RenegotiateAsync(new WebRtcCallDescription { Sdp = offer.Description.Sdp }));
                 await Task.Delay(round);
                 await call.HangUpAsync();
                 try
@@ -374,7 +374,7 @@ public sealed class WebRtcCallVideoNegotiationTests
         await using var peer = new BrowserPeer();
         WebRtcTransceiver microphone = peer.AddAudio();
         peer.AddVideo();
-        peer.AddVideo();
+        peer.AddScreen();
         WebRtcCall call = await peer.OfferAsync(Options(new FakeVideoCodecs()));
         await peer.ConnectedAsync();
 

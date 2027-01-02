@@ -241,6 +241,9 @@ public sealed record CallAudioOptions
     /// Call kinds that carry no decoded inbound audio ignore the setting.
     /// </remarks>
     public bool DetectInBandDtmf { get; init; }
+
+    /// <summary>Gets how the audio this side sends is encoded: speech at the codec's own rate by default.</summary>
+    public AudioEncodingOptions Encoding { get; init; } = new();
 }
 
 /// <summary>
@@ -254,7 +257,7 @@ public abstract record CallOptions
 }
 
 /// <summary>
-/// One call of any kind. <see cref="Audio"/> carries the audio, <see cref="Video"/> and <see cref="Screen"/> the video, and <see cref="Dtmf"/> the DTMF digits;
+/// One call of any kind. <see cref="Audio"/> carries the caller's voice, <see cref="ScreenAudio"/> the sound of a shared screen, <see cref="Video"/> and <see cref="Screen"/> the video, and <see cref="Dtmf"/> the DTMF digits;
 /// <see cref="State"/> follows the connection; <see cref="HangUpAsync"/> or disposal ends it.
 /// <see cref="From"/>, <see cref="To"/>, and <see cref="Route"/> say who the call is between and how it arrived.
 /// </summary>
@@ -278,6 +281,7 @@ public abstract record CallOptions
 public abstract partial class Call : IAsyncDisposable
 {
     private readonly object gate = new();
+    private CallAudio[] audios = [];
     private readonly List<Channel<CallState>> subscribers = [];
     private readonly List<Channel<DtmfEvent>> dtmfSubscribers = [];
     private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -302,6 +306,8 @@ public abstract partial class Call : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Audio);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Audio.InboundFrameCapacity);
+        ArgumentNullException.ThrowIfNull(options.Audio.Encoding);
+        options.Audio.Encoding.Validate();
         if (direction is not (CallDirection.Inbound or CallDirection.Outbound))
         {
             throw new ArgumentOutOfRangeException(nameof(direction), direction, "The direction must be Inbound or Outbound.");
@@ -313,7 +319,8 @@ public abstract partial class Call : IAsyncDisposable
         From = identity.From;
         To = identity.To;
         Options = options;
-        Audio = new CallAudio(this, options);
+        Audio = AddAudio(options.Audio.InboundAudioSink, options.Audio.InboundFrameCapacity);
+        ScreenAudio = AddAudio();
         Video = new CallVideo(this);
         Screen = new CallVideo(this);
         Dtmf = new CallDtmf(this);
@@ -343,8 +350,15 @@ public abstract partial class Call : IAsyncDisposable
     /// </summary>
     public virtual CallMediaKinds Media => CallMediaKinds.Audio;
 
-    /// <summary>Gets the audio of the call: its endpoints, playback, and counters. Never null.</summary>
+    /// <summary>Gets the audio of the call, the caller's voice: its endpoints, playback, and counters. Never null.</summary>
     public CallAudio Audio { get; }
+
+    /// <summary>
+    /// Gets the sound of what is shared, beside the picture in <see cref="Screen"/>, apart from the voice: nothing of it reaches
+    /// <see cref="Audio"/>, its sink, or <see cref="Dtmf"/>. Never null; <see cref="CallAudio.IsSupported"/> says whether the
+    /// route carries it.
+    /// </summary>
+    public CallAudio ScreenAudio { get; }
 
     /// <summary>Gets the camera (or avatar) video of the call. Never null; <see cref="CallVideo.IsSupported"/> says whether the route carries it.</summary>
     public CallVideo Video { get; }
@@ -401,7 +415,23 @@ public abstract partial class Call : IAsyncDisposable
     /// <exception cref="NotSupportedException">The audio's format cannot be converted to the call's.</exception>
     /// <exception cref="CallException">The call has ended, or sends neither audio nor video.</exception>
     public Task<AudioPlaybackResult> PlayAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken = default) =>
-        Audio.PlayWithVideoAsync(audio, video, cancellationToken);
+        Audio.PlayWithVideoAsync(audio, video, Video, cancellationToken);
+
+    /// <summary>
+    /// Plays a sound and its picture in step as a shared screen: <paramref name="audio"/> to <see cref="ScreenAudio"/> and the
+    /// frames of <paramref name="video"/> to <see cref="Screen"/>, as
+    /// <see cref="PlayAsync(IAudioSource, IVideoSource, CancellationToken)"/> does with <see cref="Audio"/> and
+    /// <see cref="Video"/>. A call that carries the screen and not its sound plays the picture by the machine's clock.
+    /// </summary>
+    /// <param name="audio">The sound.</param>
+    /// <param name="video">The picture; its frames are read, and disposed, by the playback.</param>
+    /// <param name="cancellationToken">Stops both, with <see cref="AudioPlaybackOutcome.Canceled"/>.</param>
+    /// <returns>How far the sound got.</returns>
+    /// <exception cref="ArgumentException">The first frame has no capture time.</exception>
+    /// <exception cref="NotSupportedException">The sound's format cannot be converted to the call's.</exception>
+    /// <exception cref="CallException">The call has ended, or sends neither the screen's sound nor its picture.</exception>
+    public Task<AudioPlaybackResult> PlayScreenAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken = default) =>
+        ScreenAudio.PlayWithVideoAsync(audio, video, Screen, cancellationToken);
 
     /// <summary>Gets the DTMF of the call: the digits the peer presses and the digits this side sends. Never null.</summary>
     public CallDtmf Dtmf { get; }
@@ -465,15 +495,6 @@ public abstract partial class Call : IAsyncDisposable
     /// <summary>Gets the options the call was created with.</summary>
     protected CallOptions Options { get; }
 
-    /// <summary>Gets the PCM format of <see cref="CallAudio.Inbound"/> and <see cref="CallAudio.Outbound"/>, or null before <see cref="CreateAudioEndpoints"/>.</summary>
-    protected AudioFormat? AudioEndpointFormat => Audio.EndpointFormat;
-
-    /// <summary>
-    /// Gets the sink decoded inbound frames go to: the configured sink, or a copy into <see cref="CallAudio.Inbound"/>; either
-    /// takes nothing while the call does not receive. Null before <see cref="CreateAudioEndpoints"/>.
-    /// </summary>
-    protected IAudioFrameViewSink? InboundFrameSink => Audio.InboundFrameSink;
-
     /// <summary>Gets a value indicating whether the call is ending or has ended.</summary>
     protected bool IsClosing
     {
@@ -486,9 +507,22 @@ public abstract partial class Call : IAsyncDisposable
         }
     }
 
-    /// <summary>Gets the audio counters; <see cref="CallAudio.Statistics"/> returns them.</summary>
-    /// <returns>The audio counters of the call so far.</returns>
-    protected abstract AudioStatistics ReadAudioStatistics();
+    // 1 while a bridge holds the call (CallBridgeLeg).
+    internal int Bridged;
+
+    // Every audio of the call, Audio first: what ends with the call ends for each.
+    internal IReadOnlyList<CallAudio> Audios => Volatile.Read(ref audios);
+
+    internal CallAudio AddAudio(IAudioFrameViewSink? inboundAudioSink = null, int inboundFrameCapacity = 50)
+    {
+        var added = new CallAudio(this, inboundAudioSink, inboundFrameCapacity);
+        lock (gate)
+        {
+            audios = [.. audios, added];
+        }
+
+        return added;
+    }
 
     // Reached by CallAudio and CallDtmf, which share the call's lock, clock and end signal.
     internal object Gate => gate;
@@ -507,8 +541,6 @@ public abstract partial class Call : IAsyncDisposable
 
     internal ValueTask SendDtmfCoreInternalAsync(ReadOnlyMemory<DtmfDigit> digits, TimeSpan toneDuration, CancellationToken cancellationToken) =>
         SendDtmfCoreAsync(digits, toneDuration, cancellationToken);
-
-    internal AudioStatistics ReadAudioStatisticsInternal() => ReadAudioStatistics();
 
     /// <summary>
     /// Reads state changes, starting with the current state, until the call closes. Any number of
@@ -589,42 +621,23 @@ public abstract partial class Call : IAsyncDisposable
     protected abstract ValueTask OnClosingAsync();
 
     /// <summary>
-    /// Pauses the outbound playbacks for the call kind itself, as <see cref="CallAudio.PauseAsync"/> does, such as
-    /// while the call kind's media does not carry the application's audio (a SIP hold). The call kind's pause is separate
-    /// from the application's: the playbacks go on once neither holds them. Unlike the application's pause it holds even
-    /// with nothing playing, so a playback started meanwhile waits.
+    /// Takes one audio of the call (<see cref="Audio"/>) for a route that carries it, from the call kind's constructor or
+    /// factory.
     /// </summary>
-    /// <param name="cancellationToken">Stops waiting for the outbound path to clear.</param>
-    protected ValueTask<AudioPlaybackPause> PauseOutboundAudioForCallKindAsync(CancellationToken cancellationToken = default) =>
-        Audio.PauseForCallKindAsync(cancellationToken);
+    /// <param name="audio">An audio of this call.</param>
+    /// <returns>What the call kind drives the audio with.</returns>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is not an audio of this call.</exception>
+    /// <exception cref="InvalidOperationException">The audio is taken already, or the call has started.</exception>
+    protected CallAudioRoute SupportAudio(CallAudio audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        if (!Audios.Contains(audio))
+        {
+            throw new ArgumentException("The audio belongs to another call.", nameof(audio));
+        }
 
-    /// <summary>Ends the call kind's pause (<see cref="PauseOutboundAudioForCallKindAsync"/>).</summary>
-    /// <returns>True when the call kind's pause was in effect.</returns>
-    protected bool ResumeOutboundAudioForCallKind() => Audio.ResumeForCallKind();
-
-    /// <summary>
-    /// Creates <see cref="CallAudio.Inbound"/> and <see cref="CallAudio.Outbound"/> in one PCM format, before the call is admitted.
-    /// A call kind calls it from its constructor or factory, before any media is negotiated if need be; the endpoints then
-    /// stay for the whole call, whatever media sessions come and go beneath them, and whichever directions run
-    /// (<see cref="SetAudioDirections"/>).
-    /// </summary>
-    /// <param name="pcm">The format both endpoints carry.</param>
-    /// <param name="canReceive">Whether the call receives audio at first (<see cref="CallAudio.State"/>).</param>
-    /// <param name="canSend">Whether the call sends audio at first.</param>
-    /// <exception cref="InvalidOperationException">The endpoints already exist.</exception>
-    protected void CreateAudioEndpoints(AudioFormat pcm, bool canReceive, bool canSend) =>
-        Audio.CreateEndpoints(pcm, canReceive, canSend);
-
-    /// <summary>
-    /// Sets the audio directions the call carries now, as its latest negotiation says (<see cref="CallAudio.State"/>). The
-    /// endpoints stay the same objects and stay open. While the call does not receive, the frames that waited are dropped and
-    /// a reader waits; while it does not send, what is written is dropped.
-    /// </summary>
-    /// <param name="canReceive">Whether the peer sends audio now.</param>
-    /// <param name="canSend">Whether the peer receives audio now.</param>
-    /// <exception cref="InvalidOperationException">The endpoints do not exist yet.</exception>
-    protected void SetAudioDirections(bool canReceive, bool canSend) =>
-        Audio.SetDirections(canReceive, canSend);
+        return audio.Support();
+    }
 
     /// <summary>
     /// Enables one video of the call (<see cref="Video"/> or <see cref="Screen"/>) for a route that carries it and an
@@ -646,30 +659,6 @@ public abstract partial class Call : IAsyncDisposable
 
         return video.Support(inboundFrameCapacity);
     }
-
-    /// <summary>
-    /// Sets where <see cref="CallAudio.Outbound"/> frames go once the outbound path is open (<see cref="OpenOutbound"/>), or
-    /// null to send them nowhere. A later call replaces the target, such as a replacement media session; the gate keeps
-    /// its state. While the call does not send, the sink is kept and attached again once it does.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="CallAudio.Playback"/> follows the sink's own playback timeline when it tracks one (<see cref="IAudioPlaybackTracker"/>):
-    /// the sink itself, or <paramref name="playback"/> when the sink wraps the tracking sink in a conversion, such as a
-    /// resampler. Otherwise audio counts as played once it is handed to the sink. Replacing or detaching the sink resolves
-    /// pending marks as <see cref="AudioPlaybackMarkOutcome.Cleared"/>; the timeline continues from what had played.
-    /// </remarks>
-    /// <param name="sink">The sink, or null.</param>
-    /// <param name="playback">The sink that tracks playback behind <paramref name="sink"/>, or null to use <paramref name="sink"/> itself when it tracks playback.</param>
-    protected void AttachOutbound(IAudioSink? sink, IAudioPlaybackTracker? playback = null) =>
-        Audio.AttachOutbound(sink, playback);
-
-    /// <summary>
-    /// Opens the outbound path: from now on <see cref="CallAudio.Outbound"/> frames go to the attached sink. Before it is
-    /// called they are dropped, even with a sink attached, so a call kind attaches its media early (for example to
-    /// receive early media) and opens the path when the application may be heard: on connect, or when it starts early
-    /// media on purpose. Opening an open path does nothing.
-    /// </summary>
-    protected void OpenOutbound() => Audio.OpenOutbound();
 
     /// <summary>Marks the call connected and completes <see cref="WaitForConnectedAsync"/>.</summary>
     protected void SetConnected()
@@ -732,7 +721,11 @@ public abstract partial class Call : IAsyncDisposable
 
         if (next is CallState.Failed or CallState.Closed)
         {
-            Audio.Playback.OnCallEnded();
+            foreach (CallAudio audio in Audios)
+            {
+                audio.Playback.OnCallEnded();
+            }
+
             ended.TrySetResult();
             SignalEnding();
         }
@@ -788,7 +781,11 @@ public abstract partial class Call : IAsyncDisposable
         {
             // Completion lets a reader take what already arrived and then see the end; the
             // call does not wait for that reader, which may never come back for the rest.
-            await Audio.CompleteAsync().ConfigureAwait(false);
+            foreach (CallAudio audio in Audios)
+            {
+                await audio.CompleteAsync().ConfigureAwait(false);
+            }
+
             Video.Complete();
             Screen.Complete();
 

@@ -268,6 +268,7 @@ internal sealed class RtpSendStream
     public RtpSendResult Send(in RtpOutgoingPayload payload, byte payloadType, bool keyFrame)
     {
         // Under the sender's lock, after its checks.
+        sender.NoteWork();
         if (!CanSendLocked)
         {
             // Not negotiated for sending, turned off, no keys yet, stopped by the circuit breaker, or a non-audio sender while its cut holds (RFC 8083 section 4.3).

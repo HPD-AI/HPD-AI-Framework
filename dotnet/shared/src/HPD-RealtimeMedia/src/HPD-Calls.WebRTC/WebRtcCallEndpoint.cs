@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using HPD.Calls;
@@ -9,12 +10,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Calls.WebRTC;
 
-/// <summary>An offer posted by a client: <c>{"sdp", "type", "pc_id"}</c>, as pipecat's SmallWebRTC sends it.</summary>
+/// <summary>An offer posted by a client: <c>{"sdp", "type", "pc_id"}</c>, as pipecat's SmallWebRTC sends it, and <c>sections</c>.</summary>
 public sealed class WebRtcOfferRequest
 {
     /// <summary>Gets the offer SDP.</summary>
     [JsonPropertyName("sdp")]
     public required string Sdp { get; init; }
+
+    /// <summary>
+    /// Gets what the offer's sections are, by mid, or null to name none (<see cref="WebRtcCallDescription"/>): a page that
+    /// shares a screen or its sound names them.
+    /// </summary>
+    [JsonPropertyName("sections")]
+    public IReadOnlyDictionary<string, WebRtcSectionKind>? Sections { get; init; }
 
     /// <summary>Gets the description type; <c>offer</c>.</summary>
     [JsonPropertyName("type")]
@@ -35,6 +43,10 @@ public sealed class WebRtcOfferResponse
     /// <summary>Gets the answer SDP.</summary>
     [JsonPropertyName("sdp")]
     public required string Sdp { get; init; }
+
+    /// <summary>Gets what the answer's sections are, by mid.</summary>
+    [JsonPropertyName("sections")]
+    public required IReadOnlyDictionary<string, WebRtcSectionKind> Sections { get; init; }
 
     /// <summary>Gets the description type; <c>answer</c>.</summary>
     [JsonPropertyName("type")]
@@ -92,7 +104,7 @@ public sealed partial class WebRtcCallJsonContext : JsonSerializerContext;
 /// Turns HTTP signaling into WebRTC calls run by a <see cref="CallHost"/>: a new <c>pc_id</c>
 /// answers a new call, a known one renegotiates it (an ICE restart included), and candidates trickle
 /// in by id; a hang-up ends a call by id. The offer and candidate JSON matches pipecat's SmallWebRTC,
-/// so its clients work unchanged. Map it into any web framework, passing the caller the web framework
+/// so its clients work unchanged; <c>sections</c> is added for what they do not send, a shared screen. Map it into any web framework, passing the caller the web framework
 /// authenticated:
 /// <code>
 /// app.MapPost("/offer", (WebRtcOfferRequest r, HttpContext c) =>
@@ -327,14 +339,22 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
 
     private async Task<WebRtcOfferResponse> AnswerAsync(WebRtcOfferRequest request, CallParty? caller, CallHandler? handler, CancellationToken cancellationToken)
     {
+        var offer = new WebRtcCallDescription
+        {
+            Sdp = request.Sdp,
+            Sections = request.Sections ?? ReadOnlyDictionary<string, WebRtcSectionKind>.Empty
+        };
         if (request.PcId is { } id && TryGetCall(id, out WebRtcCall? existing))
         {
             if (request.RestartPc != true)
             {
-                string answer = await existing.RenegotiateAsync(request.Sdp, cancellationToken).ConfigureAwait(false);
+                WebRtcCallDescription answer = await existing.RenegotiateAsync(offer, cancellationToken).ConfigureAwait(false);
                 WebRtcLog.OfferRenegotiated(logger, id);
-                return new WebRtcOfferResponse { Sdp = answer, PcId = id };
+                return new WebRtcOfferResponse { Sdp = answer.Sdp, Sections = answer.Sections, PcId = id };
             }
+
+            // Before the running call ends for it: a refused offer changes nothing.
+            WebRtcCall.CheckNewCallNames(offer);
 
             // The restarted call keeps its caller unless this request identifies one.
             caller ??= existing.From;
@@ -351,7 +371,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
         WebRtcCall call = await group.AdmitAsync(
             pcId,
             WebRtcCall.RouteName,
-            ct => WebRtcCall.AnswerAsync(request.Sdp, options, pcId, from: caller, to: null, ct),
+            ct => WebRtcCall.AnswerAsync(offer, options, pcId, from: caller, to: null, ct),
             handler,
             cancellationToken).ConfigureAwait(false);
 
@@ -379,7 +399,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             WebRtcLog.CallerIdentified(logger, pcId, caller);
         }
 
-        return new WebRtcOfferResponse { Sdp = call.LocalDescription, PcId = pcId };
+        return new WebRtcOfferResponse { Sdp = call.LocalDescription.Sdp, Sections = call.LocalDescription.Sections, PcId = pcId };
     }
 
     private static CallException Stopped() =>

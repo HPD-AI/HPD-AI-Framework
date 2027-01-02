@@ -116,8 +116,6 @@ public sealed class CallSurfaceTests
     {
         public override CallStatistics Statistics => default;
 
-        protected override AudioStatistics ReadAudioStatistics() => default;
-
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
     }
 

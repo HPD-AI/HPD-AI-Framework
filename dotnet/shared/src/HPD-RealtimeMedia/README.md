@@ -245,16 +245,30 @@ app.MapPost("/call", async (ICallDialer dialer, DialBody body) =>
 });
 ```
 
-`AudioBridge.RunAsync(browser, phone)` connects two calls of any kind, converting rate and
-channels and forwarding DTMF, and hangs up both when either leaves.
+`CallBridge.RunAsync(browser, phone)` (`HPD-Calls.Bridging`) connects two calls of any kind: voice,
+camera, shared screen and its sound pass wherever both calls carry them, converted and kept in step,
+and DTMF is forwarded; it hangs up both when either leaves. A browser sees the other side's picture
+only if its page asked to receive video.
+
+## A browser without a network
+
+A `WebRtcCall` whose browser stops answering is `Disconnected` after 8 s and waits for it
+`WebRtcCallOptions.ReconnectTimeout`, 30 s by default and at most, before it fails with `ice_failed`. Meanwhile it sends no
+RTP (RTCP and ICE consent checks go on): playbacks of every audio wait and go on where they were, audio written live is
+dropped, pictures start again with a keyframe, and the circuit breaker and the bandwidth estimate do not count the gap. An
+ICE restart brings the same call back, over the old network or a new one; a newer restart replaces one that still runs.
+A page that closes still ends its call at once. LiveKit rooms have their own recovery and are unchanged.
 
 ## Signaling
 
-`MapCalls` serves signaling contract 3.2.0 for each WebRTC route. Offers and candidates use
+`MapCalls` serves signaling contract 3.3.0 for each WebRTC route. Offers and candidates use
 pipecat's SmallWebRTC JSON, so its clients also work unchanged:
 
-- `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
+- `POST /offer` with `{sdp, sections, type, pc_id, restart_pc}` answers a new call, or renegotiates the
   call named by `pc_id` (an ICE restart included). `restart_pc` replaces a call the server lost.
+  `sections` says what the SDP's sections are by `mid` (`voice`, `camera`, `screen`, `screenAudio`), and the answer
+  has it too; a page that shares a screen or its sound must send it
+  ([HPD-Calls.WebRTC](src/HPD-Calls.WebRTC/README.md#sections)).
 - `PATCH /offer` with `{pc_id, candidates: [{candidate, sdp_mid, sdp_mline_index}]}` adds
   trickled candidates; an empty `candidate` marks the end.
 - `DELETE /offer` with `{pc_id}` hangs up: the call ends with `CallEnd.RemoteHungUp`, and
@@ -360,7 +374,7 @@ dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia
 
 `HPD-RealtimeMedia` holds every call kind and route with working defaults: WebRTC with
 BouncyCastle DTLS, Opus (bundled libopus), G.711 and VP8 (bundled libvpx), LiveKit rooms, SIP,
-carriers with Twilio, and `AudioBridge`.
+carriers with Twilio, and `CallBridge`.
 `HPD-RealtimeMedia.Hosting` adds it to the generic host; `HPD-RealtimeMedia.AspNetCore` adds
 browser and carrier routes in ASP.NET Core on top of that. Reference `HPD-Calls.WebRTC` alone to
 supply your own DTLS implementation through `WebRtcCallOptions.Dtls`.
@@ -376,7 +390,7 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Calls.Sip                 SipEndpoint, SipCall, trunks and presets, the SIP SDP profile and media
   HPD.Calls.Carriers            CarrierCall, CarrierCallEndpoint, the Carrier base for providers
   HPD.Calls.Carriers.Twilio     TwilioCarrier and Twilio Media Streams
-  HPD.Audio.Bridging            AudioBridge
+  HPD.Calls.Bridging            CallBridge
   HPD.Audio.Rtp                 AudioPipeline, RtpAudioMediaMap, the RTP audio decoders, jitter buffer and DTMF
   HPD.Calls.Rtp                 RtpCall, RtpAudioCodec, the base of calls whose audio runs on an AudioPipeline
   HPD.Media.RtpTransport        RtpTransport, RtpSender, RtpReceiver: SSRCs, keying, RTCP, NACK and RTX, congestion feedback, pacing and demultiplexing over one path
@@ -523,7 +537,7 @@ the energy voice activity detector and
 endpointer through `VoiceActivityMonitor` with an `IEndOfTurnDetector` asked at the end-of-turn check, a
 full `WebRtcCall` over loopback through `CallHost` and `WebRtcCallEndpoint`,
 RFC 4733 digits between two `WebRtcCall`s, a Twilio carrier call through
-`CarrierCallEndpoint` over a loopback WebSocket, an `AudioBridge` between 8 kHz mono and 48 kHz
+`CarrierCallEndpoint` over a loopback WebSocket, a `CallBridge` between 8 kHz mono and 48 kHz
 stereo legs, SIP signaling over UDP, TCP, and TLS with digest registration and RFC 3263 DNS, SIP
 calls between `SipEndpoint`s (hold, resume, a blind transfer, and a 486), and the generic host
 with `AddCalls` and two SIP endpoints from configuration placing one call, with its metrics

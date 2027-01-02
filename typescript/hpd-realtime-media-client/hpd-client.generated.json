@@ -1,12 +1,12 @@
 {
-  "generatorVersion": "0.2.2",
+  "generatorVersion": "0.3.0",
   "irVersion": "1.0",
   "packageName": "@hpd/realtime-media-client",
-  "contractVersion": "3.2.0",
-  "sourceOpenApiSha256": "sha256:ff38d2a9013170623767e3d53273e6bc1a22f1b868b3b17abcac218232c52092",
-  "irSha256": "sha256:13bd154016f366a677017ef20706caa37e30efb31de1935f1a1d4084d21a9ba8",
+  "contractVersion": "3.3.0",
+  "sourceOpenApiSha256": "sha256:d250123f9bbe91d45898fc37a9e19edcbc6b845bc193d638468d676bedecefb1",
+  "irSha256": "sha256:022a9d06138e841780ff49f7080c7d5b7db5f7c8e8228ec27aee428487359737",
   "operations": 3,
-  "models": 7,
+  "models": 8,
   "reasons": [
     "offer_rejected",
     "answer_rejected",

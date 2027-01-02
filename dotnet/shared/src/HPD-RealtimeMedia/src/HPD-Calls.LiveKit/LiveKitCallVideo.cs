@@ -16,6 +16,9 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
     private static readonly TimeSpan HoldInterval = TimeSpan.FromMilliseconds(100);
 
     private readonly Lock gate = new();
+
+    // What is told under the video's lock, so it takes a lock of its own, and the gate never under this one.
+    private readonly Lock endedGate = new();
     private readonly CallVideoRoute route;
     private readonly Func<bool> limited;
     private readonly TimeProvider time;
@@ -26,19 +29,21 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
     private LiveKitReceiveHold hold;
     private bool serverHeld;
     private bool watched = true;
+    private bool heardWatched = true;
+    private bool ended;
     private ITimer? holdTimer;
     private bool disposed;
 
     /// <param name="source">Camera or screen share.</param>
     /// <param name="route">The video's route.</param>
-    /// <param name="channel">Makes the channel, given what tells the other side the wish.</param>
+    /// <param name="channel">Makes the channel, given what tells the other side the wish and the end of the picture.</param>
     /// <param name="wantedChanged">Told that the wish changed; it must not block.</param>
     /// <param name="limited">Whether the receive estimate is limited.</param>
     /// <param name="time">The clock.</param>
     public LiveKitCallVideo(
         LiveKitTrackSource source,
         CallVideoRoute route,
-        Func<Action<VideoReceiveWanted>, RtpVideoChannel> channel,
+        Func<Action<VideoReceiveWanted>, Action<bool>, RtpVideoChannel> channel,
         Action<LiveKitCallVideo> wantedChanged,
         Func<bool> limited,
         TimeProvider time)
@@ -56,12 +61,30 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
             }
 
             wantedChanged(this);
-        });
+        }, SetPictureEnded);
     }
 
     public LiveKitTrackSource Source { get; }
 
     public RtpVideoChannel Channel { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the application ended the picture published and none has begun since: its track is
+    /// muted.
+    /// </summary>
+    public bool IsPictureEnded
+    {
+        get
+        {
+            lock (endedGate)
+            {
+                return ended;
+            }
+        }
+    }
+
+    /// <summary>Gets or sets what is told that <see cref="IsPictureEnded"/> changed; it must not block.</summary>
+    public Action? PictureEndedChanged { get; set; }
 
     /// <summary>Gets the participant's track received now, or null.</summary>
     public LiveKitRemoteTrack? Track
@@ -141,23 +164,54 @@ internal sealed class LiveKitCallVideo : IAsyncDisposable
 
     /// <summary>
     /// The server asks for something of the picture this side publishes, or for nothing. A picture that is watched again starts with a
-    /// keyframe.
+    /// keyframe. While the picture is ended, and its track muted, the server asking for nothing is not said: a source that was
+    /// told of it would be asked to stop, and could not start the next picture.
     /// </summary>
     public void SetWatched(bool next)
     {
         lock (gate)
         {
-            if (watched == next)
-            {
-                return;
-            }
+            heardWatched = next;
+            ApplyWatchedLocked();
+        }
+    }
 
-            watched = next;
-            route.SetSendPaused(VideoPause.NotWatched, !next);
-            if (next)
-            {
-                Channel.ForceKeyFrame();
-            }
+    /// <summary>What the server's watched sizes say of the picture this side publishes (<see cref="CallVideoState.PeerRequest"/>).</summary>
+    public void SetPeerRequest(VideoReceiveRequest request) => route.SetPeerRequest(request);
+
+    private void ApplyWatchedLocked()
+    {
+        bool next = heardWatched || IsPictureEnded;
+        if (watched == next)
+        {
+            return;
+        }
+
+        watched = next;
+        route.SetSendPaused(VideoPause.NotWatched, !next);
+        if (next)
+        {
+            Channel.ForceKeyFrame();
+        }
+    }
+
+    // Under the video's lock: nothing of the channel is taken here.
+    private void SetPictureEnded(bool next)
+    {
+        lock (endedGate)
+        {
+            ended = next;
+        }
+
+        PictureEndedChanged?.Invoke();
+    }
+
+    /// <summary>Says again what is watched, once what was ended began anew.</summary>
+    public void RefreshWatched()
+    {
+        lock (gate)
+        {
+            ApplyWatchedLocked();
         }
     }
 

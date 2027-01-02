@@ -4,14 +4,26 @@ import type { RealtimeMediaError, SignalingOptions } from './http.js';
 /** The call's state; the same names as the server's `CallState`. */
 export type RealtimeCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
 
-/** What a section carries: the voice (`audio`), the camera or avatar (`video`), or the screen share (`screen`). */
-export type MediaKind = 'audio' | 'video' | 'screen';
+/**
+ * What a section carries: the voice (`audio`), the camera or avatar (`video`), the screen share (`screen`), or the sound of
+ * what is shared (`screenAudio`).
+ */
+export type MediaKind = 'audio' | 'video' | 'screen' | 'screenAudio';
 
 /**
  * What to send for a microphone or camera: `false` nothing; `true` the default device; constraints for
  * `getUserMedia`; or a stream of your own, whose first track of the kind is sent and never stopped by the call.
  */
 export type MediaRequest = boolean | MediaTrackConstraints | MediaStream;
+
+/** How to share the screen. */
+export interface ScreenShareOptions {
+  /**
+   * `true` (default) asks for the sound of what is shared too; the user decides in the browser's dialog. A browser that
+   * gives none, or a server that takes none, leaves the share with its picture alone.
+   */
+  audio?: boolean;
+}
 
 /** A picture that can be asked for: the server's camera or avatar, or its screen. */
 export type VideoRequestSource = 'camera' | 'screen';
@@ -37,16 +49,38 @@ export interface MediaEvent {
   stream: MediaStream | null;
 }
 
+/** What this page sends of one kind, as the `local` event reports it. */
+export interface LocalMediaEvent extends MediaEvent {
+  /**
+   * The browser has muted the track: the system or a switch on the device took it away for a while, as during a phone
+   * call. `false` again when it is back.
+   */
+  interrupted: boolean;
+}
+
+/** The server no longer had the call and a new one was made in its place, under `pcId`. */
+export interface RestartedEvent {
+  pcId: string;
+}
+
 /** `blocked`: the browser refused to play until the user clicks; call {@link RealtimeCall.startPlayback} from the click. */
 export type PlaybackState = 'blocked' | 'playing';
 
 /** The events of a call. */
 export interface RealtimeCallEvents {
   state: RealtimeCallState;
-  /** The server's media of one kind started (`stream`) or ended (`null`). */
+  /**
+   * The server's media of one kind started (`stream`) or ended (`null`). A picture the server ends is `null` until it
+   * starts another.
+   */
   track: MediaEvent;
-  /** What this page sends of one kind started or ended; for a self view, and for a camera unplugged or a share stopped by the browser. */
-  local: MediaEvent;
+  /**
+   * What this page sends of one kind started, ended or was interrupted; for a self view, and for a camera unplugged or a
+   * share stopped by the browser.
+   */
+  local: LocalMediaEvent;
+  /** The server had ended the call meanwhile: what runs on it now is a new call, and its handler started anew. */
+  restarted: RestartedEvent;
   playback: PlaybackState;
   error: RealtimeMediaError;
 }
@@ -54,11 +88,14 @@ export interface RealtimeCallEvents {
 /** Handlers given to `connect`, so events raised during it are not missed. */
 export type RealtimeCallHandlers = { [K in keyof RealtimeCallEvents]?: (value: RealtimeCallEvents[K]) => void };
 
-/** When and how often to restart ICE after the connection drops. */
+/** When and how long to restart ICE after the connection drops. */
 export interface ReconnectPolicy {
-  /** Restarts to try per drop before the call fails. Default 3. */
-  attempts?: number;
-  /** Wait before each attempt, doubled each time. Default 500 ms. */
+  /** How long to go on trying after a drop before the call fails. Default 120000 ms. */
+  limitMs?: number;
+  /**
+   * The wait before the first try. It is doubled for the second and the third; every later wait is ten times this.
+   * Default 500 ms: tries after 0.5, 1, 2 and then every 5 s.
+   */
   delayMs?: number;
   /** How long `disconnected` may last before it counts as a drop. Default 2000 ms. */
   disconnectedGraceMs?: number;
@@ -85,13 +122,17 @@ export interface RealtimeCallOptions extends SignalingOptions {
    * element is not used.
    */
   videoElement?: HTMLVideoElement;
-  /** Plays the server's screen. */
+  /**
+   * Plays the server's screen, muted. The screen's sound plays in an audio element of the client's own, so that a browser
+   * that blocks sound does not block the picture too.
+   */
   screenElement?: HTMLVideoElement;
   /** STUN and TURN servers for the browser side. */
   iceServers?: RTCIceServer[];
   /**
    * `true` (default) plays the remote voice through a hidden audio element (or `videoElement`); or pass your own audio
-   * element; `false` means the client plays nothing, in no element.
+   * element; `false` means the client plays nothing, in no element. It says nothing of the element the screen's sound
+   * plays in, which the client always makes, except with `false`.
    */
   playback?: boolean | HTMLAudioElement;
   /** Handlers subscribed before anything happens, so events raised during `connect` arrive. */
@@ -106,6 +147,21 @@ export interface RealtimeCallOptions extends SignalingOptions {
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   /** Opens a screen share; for tests and non-browser runtimes. */
   getDisplayMedia?: (options: DisplayMediaStreamOptions) => Promise<MediaStream>;
+  /** Lists the devices, to see that one in use is gone; for tests and non-browser runtimes. */
+  enumerateDevices?: () => Promise<MediaDeviceInfo[]>;
+  /**
+   * Says whether the microphone or camera may be used, without asking the user; read before a lost device is opened
+   * again. For tests and non-browser runtimes.
+   */
+  queryPermission?: (descriptor: PermissionDescriptor) => Promise<PermissionStatus>;
+  /** What raises `devicechange`. Default `navigator.mediaDevices`; for tests and non-browser runtimes. */
+  deviceChanges?: EventTarget;
+  /**
+   * `true` (default) asks the server for no pictures while the page has been hidden for 5 s, and for what was wanted
+   * before as soon as it is visible: only for pictures this client plays in `videoElement` or `screenElement`, and not
+   * for one in picture-in-picture.
+   */
+  pauseWhenHidden?: boolean;
   /**
    * `true` (default) hangs up when the page goes away (`pagehide`: the tab closes, the page navigates or reloads), so
    * the server ends the call at once instead of when ICE consent lapses seconds later. The hang-up is sent with
@@ -114,7 +170,7 @@ export interface RealtimeCallOptions extends SignalingOptions {
   closeOnPageHide?: boolean;
 }
 
-/** The voice, both directions. Counters are totals for the call and never go back. */
+/** One sound, both directions: the voice or the screen's sound. Counters are totals for the call and never go back. */
 export interface RealtimeAudioStats {
   receivedPackets: number;
   lostPackets: number;
@@ -188,4 +244,5 @@ export interface RealtimeCallStats {
   audio: RealtimeAudioStats;
   video: RealtimeVideoStats;
   screen: RealtimeVideoStats;
+  screenAudio: RealtimeAudioStats;
 }

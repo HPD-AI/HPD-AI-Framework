@@ -212,7 +212,7 @@ jobs:
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Primitives/HPD-Audio.Primitives.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls/HPD-Calls.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Calls.Bridging/HPD-Calls.Bridging.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity/HPD-Audio.VoiceActivity.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.VoiceActivity.Silero/HPD-Audio.VoiceActivity.Silero.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.TurnDetection/HPD-Audio.TurnDetection.csproj"

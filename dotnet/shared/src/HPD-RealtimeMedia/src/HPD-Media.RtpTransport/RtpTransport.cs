@@ -751,7 +751,10 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
             }
 
             // A new route: what the controller learned of the old one no longer holds (design section 4.1).
-            Volatile.Read(ref controller)?.OnNetworkRouteChanged();
+            if (!options.KeepEstimateOnSameAddresses || !SameAddresses(old, next))
+            {
+                Volatile.Read(ref controller)?.OnNetworkRouteChanged();
+            }
 
             if (logger.IsEnabled(LogLevel.Debug))
             {
@@ -764,6 +767,66 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         {
             pathChange.Release();
         }
+    }
+
+    private static bool SameAddresses(IDatagramPath old, IDatagramPath next)
+    {
+        IPEndPoint? from = SafeRemote(old);
+        IPEndPoint? to = SafeRemote(next);
+        return from is not null && to is not null && from.Address.Equals(to.Address) &&
+            SafeLocal(old) is { } local && SafeLocal(next) is { } other && local.Address.Equals(other.Address);
+    }
+
+    /// <summary>
+    /// Holds all RTP, or releases it, for an owner that knows the peer is not there, such as while the path's consent is late.
+    /// While held, senders cannot send (<see cref="RtpSender.CanSend"/>), what the pacer holds is dropped, and nothing RTP
+    /// leaves: no media, resend, probe or padding. RTCP goes on. The circuit breaker's clocks stand still; on release they start
+    /// over and its reports from before are dropped. The bandwidth estimate, which falls while feedback stays away, goes back on
+    /// release to what it was before the silence (a new path has started it over meanwhile, unless
+    /// <see cref="RtpTransportOptions.KeepEstimateOnSameAddresses"/> kept it), and video senders are asked for a keyframe.
+    /// Calls do not nest, and one at a time.
+    /// </summary>
+    /// <param name="held">True to hold, false to release.</param>
+    public void SetMediaHeld(bool held)
+    {
+        if (Volatile.Read(ref disposed) != 0 || held == MediaHeld)
+        {
+            return;
+        }
+
+        if (held)
+        {
+            Volatile.Write(ref mediaHeld, 1);
+            breaker?.OnSendingHeld(time.GetTimestamp());
+            scheduler.Account.ForgetNackRounds();
+            ClearNonAudio();
+            pacer.Clear();
+            signal.Set();
+            return;
+        }
+
+        long now = time.GetTimestamp();
+        breaker?.OnSendingReleased(now);
+        Volatile.Read(ref controller)?.OnSendingReleased(now);
+
+        // Asked for while still held, so that no picture that depends on one the peer never got goes first.
+        foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
+        {
+            if (sender.Kind == RtpMediaKind.Video && sender.Observer is { } observer)
+            {
+                try
+                {
+                    observer.SendingReleased();
+                }
+                catch (Exception exception)
+                {
+                    OnCallbackFailed("SendingReleased", exception);
+                }
+            }
+        }
+
+        Volatile.Write(ref mediaHeld, 0);
+        signal.Set();
     }
 
     /// <summary>

@@ -71,7 +71,8 @@ public sealed class WebRtcCallVideoTests
     {
         var codecs = new FakeVideoCodecs();
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options(codecs) with { OfferAudio = false });
-        Assert.DoesNotContain("m=audio", offerer.LocalDescription, StringComparison.Ordinal);
+        // No voice; the one audio section is the screen's sound, which video brings.
+        Assert.DoesNotContain(WebRtcSectionKind.Voice, offerer.LocalDescription.Sections.Values);
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(codecs));
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
@@ -98,7 +99,7 @@ public sealed class WebRtcCallVideoTests
 
         Assert.Equal(CallMediaKinds.Audio, answerer.Media);
         Assert.Equal(CallMediaKinds.Audio, offerer.Media);
-        Assert.Equal(2, answerer.LocalDescription.Split("\r\nm=video 0 ").Length - 1);
+        Assert.Equal(2, answerer.LocalDescription.Sdp.Split("\r\nm=video 0 ").Length - 1);
         Assert.False(answerer.Video.IsSupported);
         Assert.False(offerer.Video.State.CanSend);
     }
@@ -365,7 +366,7 @@ public sealed class WebRtcCallVideoTests
 
     // Four seconds of 20 ms frames, silent but for a 100 ms burst at 2, 2.5 and 3 s: by then the sender reports of both streams
     // (RTCP every 200 ms) have long tied their timestamps to one clock.
-    private sealed class Voice : IAudioSource
+    internal sealed class Voice : IAudioSource
     {
         public const int Bursts = 3;
 
@@ -404,7 +405,7 @@ public sealed class WebRtcCallVideoTests
     }
 
     // Forty pictures, 100 ms apart, ready at once.
-    private sealed class Avatar : IVideoSource
+    internal sealed class Avatar : IVideoSource
     {
         private readonly RecyclingVideoFramePool pool = new();
         private int read;
