@@ -148,7 +148,7 @@ public sealed class RuntimeEnvironment
 
         // Starting a sandbox can take long, and other agents' runs must not wait for it.
         var (access, workspace, process) = await bound.GetAsync(settings, cancellationToken).ConfigureAwait(false);
-        capabilities.Set(access);
+        capabilities.Set(new GivenEnvironment(access, Name, bound.SessionId));
         if (workspace is not null) capabilities.Set(workspace);
         if (process is not null) capabilities.Set(process);
 
@@ -233,7 +233,7 @@ public sealed class RuntimeEnvironment
     internal async ValueTask ThrowIfLostAsync(
         IRuntimeCapabilityRegistry capabilities, AgentConfig? agent, IReadOnlyList<string> needs, AgentRunConfig? run, CancellationToken cancellationToken)
     {
-        if (!capabilities.TryGet<IAgentEnvironmentAccess>(out var used) || !GrantsSomething(used))
+        if (GivenEnvironment.Of(capabilities)?.Access is not { } used || !GrantsSomething(used))
             return;
         if (used.Desktop?.Opened is { } desktop && !await desktop.IsRunningAsync(cancellationToken).ConfigureAwait(false))
             throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,

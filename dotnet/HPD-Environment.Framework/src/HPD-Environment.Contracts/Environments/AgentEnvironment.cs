@@ -246,6 +246,9 @@ public interface IEnvironmentManager
 
 public static class EnvironmentErrorCodes
 {
+    /// <summary>The agent has no environment.</summary>
+    public const string Missing = "environment_missing";
+
     /// <summary>The environment does not offer what the settings ask for.</summary>
     public const string FeatureMissing = "environment_feature_missing";
 

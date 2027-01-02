@@ -596,7 +596,7 @@ public sealed class CodingEnvironmentTests : IDisposable
     {
         var count = HPDAIFunctionFactory.Create(async (_, context, token) =>
         {
-            try { return $"count {++(await context.OpenServiceAsync<Counter>(cancellationToken: token)).Value}"; }
+            try { return $"count {++(await context.Environment.OpenServiceAsync<Counter>(cancellationToken: token)).Value}"; }
             catch (AgentEnvironmentException error) { return error.Code; }
         }, new HPDAIFunctionFactoryOptions { Name = "Count" });
         AgentConfig Agent() => new AgentConfig { Name = "coder" }.WithNativeFunction(count);
