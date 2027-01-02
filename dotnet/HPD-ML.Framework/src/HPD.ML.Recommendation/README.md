@@ -128,6 +128,8 @@ recommended.
   them, because a 0 counts as a bad rating.
 - If someone rated the same item twice, both ratings count.
 - An amount of 0 is like no row. A negative amount is an error.
+- The rows may be larger than memory: they are then sorted in temporary files and read in every round, and the model is the
+  same. The ids, the factors of all users and items, and the model's list of who has what must fit.
 - The model holds who has what in the training data, in 4 bytes for each pair, to leave it out of the lists. Keep the file
   as safe as the data.
 - It knows only users and items, not the date, the price or the genre. If you have such columns and a rating, a learner such as

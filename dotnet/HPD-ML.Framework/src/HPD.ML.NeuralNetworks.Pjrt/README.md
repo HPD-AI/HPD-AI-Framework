@@ -25,14 +25,13 @@ them again. `HPD_ML_PJRT_CACHE` names another folder, or `0` to keep nothing. A 
 folder that other users can write to is not used. A step is kept for the processor that compiled it: a folder that
 machines share holds one for each kind.
 
-A step on several GPUs that adds up batches (`Update` with `apply:`) is not kept and is compiled at every start: the CPU
-plugin, reading such a step back, writes past its memory.
-
 ## Several GPUs
 
 Training uses every GPU of the machine, and nothing has to be said. A batch keeps its meaning: its rows are shared among
 the GPUs, which add up their gradients, so the weights are those of one GPU, up to the order in which numbers are added.
-Each GPU holds all the weights. Predicting uses one GPU.
+Each GPU holds all the weights. Predicting uses one GPU. With `apply:`, the
+gradients are added up among the GPUs after every batch, so that what waits for the update is the same on all of them and a
+saved file holds all of it.
 
 - **It has only run on the several devices that the CPU plugin offers, never on two GPUs.** Nothing was measured, so no
   speed is claimed.

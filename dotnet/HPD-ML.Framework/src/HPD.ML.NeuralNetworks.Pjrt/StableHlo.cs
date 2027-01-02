@@ -384,9 +384,7 @@ internal sealed partial class StableHlo
             case Op.Widen: // the engine gave the floats already
                 return In(0);
             case Op.Move:
-                return t.Inputs.Length == 1
-                    ? Move(In(0), t.Moving!)
-                    : MoveWhen(In(0), sizes, Reshape(In(1), t.Inputs[1].Sizes, []), t.Moving!);
+                return Move(In(0), t.Moving!);
             case Op.Clear:
                 return Cleared(In(0), sizes, t.Moving!);
             case Op.Fill:

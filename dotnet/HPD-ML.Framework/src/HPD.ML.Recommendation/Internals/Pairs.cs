@@ -6,9 +6,11 @@ namespace HPD.ML.Recommendation;
 /// <param name="Starts">Where the rows of each one start, and then the count of all.</param>
 /// <param name="Others">The other one of each row.</param>
 /// <param name="Values">The rating or the amount of each row.</param>
-internal sealed record Pairs(int[] Starts, int[] Others, float[] Values)
+internal sealed record Pairs(int[] Starts, int[] Others, float[] Values) : IPairRows
 {
     public int Count => Starts.Length - 1;
+
+    public void Chunks(Action<PairChunk> work, CancellationToken ct) => work(new(0, Count, 0, Others, Values));
 
     /// <summary>Puts rows in the order of the user and then of the item. Rows of the same pair keep their order.</summary>
     public static Pairs ByUser(int[] users, int userCount, int[] items, int itemCount, float[] values)

@@ -430,7 +430,7 @@ public sealed class Step(
             Summed =
             [
                 .. recording.Updates.SelectMany(
-                    u => u.Gradients.Select(g => new Summed(g.Gradient, Array.IndexOf(used, g.Weight), u.Apply)))
+                    u => u.Gradients.Select(g => new Summed(g.Gradient, Array.IndexOf(used, g.Weight))))
             ]
         };
         // Small forms do not change, so the program is given them once, and the step holds nothing for them.

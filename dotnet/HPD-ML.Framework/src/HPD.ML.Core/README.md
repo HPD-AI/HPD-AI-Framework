@@ -61,6 +61,16 @@ You never have to dispose anything: tables, splits, predictions, answers and met
 of a read loop that you do not dispose is collected like any object (`using (batch)` only returns its memory for reuse
 sooner).
 
+## Sorting
+
+```csharp
+var ordered = orders.Sort("CustomerId", SortColumn.Desc("Date"));
+var largest = orders.Top(10, SortColumn.Desc("Amount"));
+```
+
+Rows that are equal keep their order. NaN and then missing values come last in both directions. The rows need not fit in
+memory: sorted parts are written to temporary files and merged, and the result is the same.
+
 ## Honest splits
 
 A random split puts rows of one customer, patient or search on both sides, and the test score is then too good.

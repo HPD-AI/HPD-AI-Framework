@@ -110,12 +110,10 @@ internal sealed class Planner
                 planner._used[weight] = weights[i].Used;
         }
         // Gradients that optimizers take, which are added up and cut as their weights are kept.
-        var taken = new Dictionary<Tensor, (Layout Kept, Tensor? When)>();
+        var taken = new Dictionary<Tensor, Layout>();
         foreach (var one in graph.Summed)
-            taken.TryAdd(one.Value, (layouts[one.Weight], one.When));
-        // What says whether a gradient is used comes first: the move of the gradient reads it.
-        foreach (var step in Graph.Order([.. graph.Inputs, .. graph.Weights], t => t.Inputs, [.. graph.Summed.Select(s => s.When).OfType<Tensor>()])
-                     .Concat(graph.Steps))
+            taken.TryAdd(one.Value, layouts[one.Weight]);
+        foreach (var step in graph.Steps)
         {
             if (planner._planned.ContainsKey(step))
                 continue;
@@ -124,7 +122,7 @@ internal sealed class Planner
             {
                 planner._planned[step] = planner.Step(step);
                 if (taken.TryGetValue(step, out var at))
-                    planner._planned[step] = (planner.Moved(step, at.Kept, when: at.When), at.Kept);
+                    planner._planned[step] = (planner.Moved(step, at), at);
             }
         }
 
@@ -171,10 +169,7 @@ internal sealed class Planner
     }
 
     /// <summary>A planned value in this layout, moved there if it is in another.</summary>
-    /// <param name="when">
-    /// Where this number is 0 the value is not used. A move that adds up then moves nothing, and gives zeros.
-    /// </param>
-    private Tensor Moved(Tensor original, Layout to, bool cleared = false, Tensor? when = null)
+    private Tensor Moved(Tensor original, Layout to, bool cleared = false)
     {
         var (value, from) = _planned[original];
         cleared &= to.Padded;
@@ -193,7 +188,7 @@ internal sealed class Planner
             // A number that is everywhere the same needs no moving.
             moved = Tensor.Fill(original.Value, to.Sizes(original.Sizes));
         else
-            moved = new Tensor(Op.Move, to.Sizes(original.Sizes), when is not null && from.IsPartial() ? [value, Moved(when, Layout.Whole(_mesh))] : [value])
+            moved = new Tensor(Op.Move, to.Sizes(original.Sizes), [value])
             {
                 Type = value.Type, Moving = new(original.Sizes, from, to)
             };

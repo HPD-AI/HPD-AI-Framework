@@ -16,11 +16,11 @@ internal static class AlternatingLeastSquares
     public static double SolveRatings(Side side, Side still, CancellationToken ct)
     {
         int factors = side.FactorCount;
-        return Solve(side, ct, () => new NormalEquations(side.Width), (equations, one) =>
+        var starts = side.Pairs.Starts;
+        return Solve(side, ct, () => new NormalEquations(side.Width), (equations, one, pairs) =>
         {
             equations.Clear();
-            var pairs = side.Pairs;
-            for (int i = pairs.Starts[one]; i < pairs.Starts[one + 1]; i++)
+            for (int i = starts[one] - pairs.Base; i < starts[one + 1] - pairs.Base; i++)
             {
                 var other = still[pairs.Others[i]];
                 var row = equations.NextRow;
@@ -44,11 +44,11 @@ internal static class AlternatingLeastSquares
         // there only add what they weigh more.
         var all = Everything(still, ct);
         int factors = side.FactorCount;
-        return Solve(side, ct, () => new NormalEquations(factors), (equations, one) =>
+        var starts = side.Pairs.Starts;
+        return Solve(side, ct, () => new NormalEquations(factors), (equations, one, pairs) =>
         {
             equations.Clear(all);
-            var pairs = side.Pairs;
-            for (int i = pairs.Starts[one]; i < pairs.Starts[one + 1]; i++)
+            for (int i = starts[one] - pairs.Base; i < starts[one + 1] - pairs.Base; i++)
             {
                 double more = pairs.Values[i];
                 Span<double> row = equations.NextRow, weighted = equations.NextWeighted;
@@ -90,15 +90,16 @@ internal static class AlternatingLeastSquares
     }
 
     private static double Solve(
-        Side side, CancellationToken ct, Func<NormalEquations> create, Action<NormalEquations, int> collect)
+        Side side, CancellationToken ct, Func<NormalEquations> create, Action<NormalEquations, int, PairChunk> collect)
     {
         var losses = new double[side.Count];
-        Parallel.For(0, side.Count, new ParallelOptions { CancellationToken = ct }, create, (one, _, equations) =>
-        {
-            collect(equations, one);
-            losses[one] = equations.Solve(side.Ridge[one], side[one]);
-            return equations;
-        }, _ => { });
+        side.Pairs.Chunks(pairs => Parallel.For(
+            pairs.From, pairs.To, new ParallelOptions { CancellationToken = ct }, create, (one, _, equations) =>
+            {
+                collect(equations, one, pairs);
+                losses[one] = equations.Solve(side.Ridge[one], side[one]);
+                return equations;
+            }, _ => { }), ct);
 
         double sum = 0;
         foreach (double loss in losses)

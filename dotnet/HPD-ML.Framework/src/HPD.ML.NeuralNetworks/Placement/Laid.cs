@@ -57,7 +57,7 @@ internal sealed record Laid(
         Placed[] placed =
         [
             .. used.Select((s, i) => (homes[i] ?? Home.Whole).On(
-                graph.Weights[i], mesh, used: s is Weight, blocks[i], s.Summed, along,
+                graph.Weights[i], mesh, used: s is Weight, blocks[i],
                 graph.Updates.Any(u => u.Weight == i && u.Rows is not null))),
             .. caches.Select(_ => (Placed)Layout.Whole(mesh))
         ];

@@ -79,24 +79,36 @@ public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _ratingColumn);
 
-        var (rows, ratings) = Read(input.TrainData, "training", ct);
-        var training = rows;
-        var (userIds, userPlaces) = IdList.Collect(rows, _userColumn);
-        var (itemIds, itemPlaces) = IdList.Collect(rows, _itemColumn);
+        var batches = TrainingRows.Read(input.TrainData, Columns, "training", ct);
+        var userIds = IdList.For(input.TrainData.Schema, _userColumn);
+        var itemIds = IdList.For(input.TrainData.Schema, _itemColumn);
+        using var rows = new Interactions();
+        foreach (var (batch, before) in batches)
+        {
+            var ratings = Ratings(batch, before);
+            rows.Add(new(userIds.Add(batch, _userColumn, null), itemIds.Add(batch, _itemColumn, null), ratings, batch.Rows));
+        }
 
         // Everything is learned from ratings with the average 0 and the usual distance 1, so that the regularization
         // means the same for all units.
-        double average = ratings.Average();
-        double spread = Math.Sqrt(ratings.Average(r => (r - average) * (r - average)));
+        double sum = 0, squares = 0;
+        foreach (var block in rows.Blocks(ct))
+            for (int i = 0; i < block.Count; i++)
+                sum += block.Values[i];
+        double average = sum / rows.Count;
+        foreach (var block in rows.Blocks(ct))
+            for (int i = 0; i < block.Count; i++)
+                squares += (block.Values[i] - average) * (block.Values[i] - average);
+        double spread = Math.Sqrt(squares / rows.Count);
         if (spread == 0)
             spread = 1;
-        var pairs = Pairs.ByUser(userPlaces, userIds.Count, itemPlaces, itemIds.Count,
-            Array.ConvertAll(ratings, r => (float)((r - average) / spread)));
 
-        Side Start(Pairs rows) => new(rows, _options.Factors, Ridge(rows), hasBias: true);
-        Side users = Start(pairs), items = Start(pairs.Turn(itemIds.Count));
+        using var training = rows.IsHeld
+            ? Held(rows, average, spread, userIds.Count, itemIds.Count, ct)
+            : Sorted(rows, average, spread, userIds.Count, itemIds.Count, ct);
+        var (users, items) = (training.Users, training.Items);
 
-        var validation = input.ValidationData is { } data ? ReadValidation(data, userIds, itemIds, ct) : null;
+        using var validation = input.ValidationData is { } data ? ReadValidation(data, userIds, itemIds, ct) : null;
         double best = double.PositiveInfinity;
         (double[] Users, double[] Items)? kept = null;
         int worse = 0;
@@ -106,15 +118,18 @@ public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
             {
                 if (validation is null)
                 {
-                    Report(round, "RMSE", Math.Sqrt(Math.Max(0, loss - penalty) / ratings.Length) * spread);
+                    Report(round, "RMSE", Math.Sqrt(Math.Max(0, loss - penalty) / rows.Count) * spread);
                     return true;
                 }
 
-                double error = Math.Sqrt(validation.Average(v =>
-                {
-                    double miss = v.Rating - average - spread * Predict(users, items, v.User, v.Item);
-                    return miss * miss;
-                }));
+                double missed = 0;
+                foreach (var block in validation.Blocks(ct))
+                    for (int i = 0; i < block.Count; i++)
+                    {
+                        double miss = block.Values[i] - average - spread * Predict(users, items, block.Users[i], block.Items[i]);
+                        missed += miss * miss;
+                    }
+                double error = Math.Sqrt(missed / validation.Count);
                 Report(round, "ValidationRMSE", error);
                 worse = error < best ? 0 : worse + 1;
                 if (worse == 0)
@@ -127,12 +142,11 @@ public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
             items.Restore(numbers.Items);
         }
 
-        var seen = pairs.AddUp();
         // The product of the factors is in units of the spread, so each side gets the root of it.
         double root = Math.Sqrt(spread);
         var parameters = new MatrixFactorizationParameters(
             userIds, itemIds, average, users.Biases(spread), items.Biases(spread),
-            _options.Factors, users.Factors(root), items.Factors(root), seen.Starts, seen.Others);
+            _options.Factors, users.Factors(root), items.Factors(root), training.SeenStarts, training.SeenItems);
         _progress.OnCompleted();
         return new Model(new RecommendationScoringTransform(parameters, _userColumn, _itemColumn), parameters, input.TrainData.Schema);
     }
@@ -140,12 +154,82 @@ public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
     private void Report(int round, string metric, double value)
         => _progress.OnNext(new ProgressEvent { Epoch = round, MetricName = metric, MetricValue = value });
 
-    private (Table Rows, double[] Ratings) Read(IDataHandle data, string kind, CancellationToken ct)
+    private TrainingPairs Held(
+        Interactions rows, double average, double spread, int userCount, int itemCount, CancellationToken ct)
     {
-        var rows = TrainingRows.Read(data, Columns, kind, ct);
-        return (rows, TrainingRows.Numbers(rows, _ratingColumn,
-            $"Leave out what was not rated before Fit: ITransform.DropMissing(\"{_ratingColumn}\").Apply(data). Do not fill it: a 0 would count as a bad rating."));
+        var all = rows.Blocks(ct).Single();
+        var pairs = Pairs.ByUser(all.Users, userCount, all.Items, itemCount,
+            Array.ConvertAll(all.Values, r => (float)((r - average) / spread)));
+        Side Start(Pairs rows) => new(rows, _options.Factors, Ridge(rows), hasBias: true);
+        var (users, items) = (Start(pairs), Start(pairs.Turn(itemCount)));
+        var seen = pairs.AddUp();
+        return new(users, items, seen.Starts, seen.Others);
     }
+
+    /// <summary>The same from disk: the sorted rows are read in every round.</summary>
+    private TrainingPairs Sorted(
+        Interactions rows, double average, double spread, int userCount, int itemCount, CancellationToken ct)
+    {
+        var disposables = new List<IDisposable>();
+        try
+        {
+            var byUser = rows.Table.Sort("User", "Item");
+            var memory = BatchPool.Shared.Reserve();
+            disposables.Add(memory);
+            TrainingPairs.Room(memory, userCount, itemCount, _options.Factors + 1);
+            var userStarts = new int[userCount + 1];
+            var itemStarts = new int[itemCount + 1];
+            var seenStarts = new int[userCount + 1];
+
+            // Each pair once, of which the model keeps who has seen what.
+            void Pairs(Action<int, int> row, Action<int, int> pair)
+            {
+                int user = -1, item = -1;
+                foreach (var batch in byUser.Batches(new() { Columns = ["User", "Item"] }, ct))
+                    using (batch)
+                    {
+                        var who = batch.Column<int>("User").Values;
+                        var what = batch.Column<int>("Item").Values;
+                        for (int i = 0; i < batch.Rows; i++)
+                        {
+                            row(who[i], what[i]);
+                            if (who[i] != user || what[i] != item)
+                                pair(user = who[i], item = what[i]);
+                        }
+                    }
+            }
+
+            Pairs((user, item) => (userStarts[user + 1], itemStarts[item + 1]) = (userStarts[user + 1] + 1, itemStarts[item + 1] + 1),
+                (user, _) => seenStarts[user + 1]++);
+            foreach (var starts in (int[][])[userStarts, itemStarts, seenStarts])
+                for (int one = 1; one < starts.Length; one++)
+                    starts[one] += starts[one - 1];
+            memory.Grow(seenStarts[^1] * (long)sizeof(int));
+            var seen = new int[seenStarts[^1]];
+            int at = 0;
+            Pairs((_, _) => { }, (_, item) => seen[at++] = item);
+
+            Side Start(IDataHandle sorted, int[] starts, string other)
+            {
+                var byOne = new SortedPairs(sorted, starts, other, r => (float)((r - average) / spread));
+                disposables.Add(byOne);
+                return new(byOne, _options.Factors, Ridge(byOne), hasBias: true);
+            }
+
+            return new(Start(byUser, userStarts, "Item"), Start(byUser.Sort("Item"), itemStarts, "User"),
+                seenStarts, seen, disposables);
+        }
+        catch
+        {
+            foreach (var disposable in disposables)
+                disposable.Dispose();
+            throw;
+        }
+    }
+
+    private double[] Ratings(ColumnBatch batch, long before)
+        => TrainingRows.Numbers(batch, before, _ratingColumn,
+            $"Leave out what was not rated before Fit: ITransform.DropMissing(\"{_ratingColumn}\").Apply(data). Do not fill it: a 0 would count as a bad rating.");
 
     /// <summary>The part of the prediction that is learned. It leaves out who or what is unknown, as the model does.</summary>
     private static double Predict(Side users, Side items, int user, int item)
@@ -157,18 +241,23 @@ public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
         return sum + (user < 0 ? 0 : users[user][^1]) + (item < 0 ? 0 : items[item][^1]);
     }
 
-    private (int User, int Item, double Rating)[] ReadValidation(IDataHandle data, IdList users, IdList items, CancellationToken ct)
+    private Interactions ReadValidation(IDataHandle data, IdList users, IdList items, CancellationToken ct)
     {
-        var (rows, ratings) = Read(data, "validation", ct);
-        var validation = rows;
-        var result = new List<(int, int, double)>(ratings.Length);
-        foreach (var batch in rows.Batches)
+        var validation = new Interactions();
+        try
         {
-            int[] who = users.Find(batch, _userColumn), what = items.Find(batch, _itemColumn);
-            for (int row = 0; row < batch.Rows; row++)
-                result.Add((who[row], what[row], ratings[result.Count]));
+            foreach (var (batch, before) in TrainingRows.Read(data, Columns, "validation", ct))
+            {
+                var ratings = Ratings(batch, before);
+                validation.Add(new(users.Find(batch, _userColumn), items.Find(batch, _itemColumn), ratings, batch.Rows));
+            }
+            return validation;
         }
-        return [.. result];
+        catch
+        {
+            validation.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -176,7 +265,7 @@ public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
     /// hardly be held back, and with more data the best strength would be another. In proportion to the count, it would
     /// not hold back those with few ratings, and one rating of 5 would put an item at the top of every list.
     /// </summary>
-    private double[] Ridge(Pairs rows)
+    private double[] Ridge(IPairRows rows)
     {
         var ridge = new double[rows.Count];
         for (int one = 0; one < ridge.Length; one++)

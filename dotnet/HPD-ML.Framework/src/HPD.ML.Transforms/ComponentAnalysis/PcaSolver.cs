@@ -2,6 +2,7 @@ namespace HPD.ML.Transforms;
 
 using System.Buffers;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 using static HPD.ML.Transforms.SymmetricMatrix;
 
 /// <summary>
@@ -42,14 +43,8 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
                 $"given number of components: set {nameof(PcaOptions)}.{nameof(PcaOptions.Components)} to at most {LargestSearch}.");
 
         if (components is { } count && IsSearchFaster(_n, _d, count))
-        {
-            rows.NeedAll();
             return Search(count);
-        }
-        if (_n >= _d)
-            return FromCovariance(components, share);
-        rows.NeedAll();
-        return FromRowProducts(components, share);
+        return _n >= _d ? FromCovariance(components, share) : FromRowProducts(components, share);
     }
 
     /// <summary>
@@ -222,18 +217,34 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         var mean = Mean();
         var products = new SymmetricMatrix(_n);
         int parts = RowsAtOnce / Strips.Depth;
-        var buffer = new double[RowsAtOnce * products.Stride];
-        for (int from = 0; from < _d; from += RowsAtOnce)
+        // The products are added up some values of all rows at a time. Where the rows are read again, one pass collects as
+        // many such blocks of values as there is room for, and they are added in the same order.
+        int blocks = (_d + RowsAtOnce - 1) / RowsAtOnce;
+        int atOnce = rows.IsHeld ? 1 : (int)Math.Clamp(
+            AllRows.Most(BatchPool.Shared) / 2 / (RowsAtOnce * (long)products.Stride * sizeof(double)), 1, blocks);
+        var buffers = new double[atOnce][];
+        for (int i = 0; i < atOnce; i++)
+            buffers[i] = new double[RowsAtOnce * products.Stride];
+        for (int block = 0; block < blocks; block += atOnce)
         {
-            ct.ThrowIfCancellationRequested();
-            int count = Math.Min(RowsAtOnce, _d - from);
-            For(true, parts, _parallel, part =>
+            int some = Math.Min(atOnce, blocks - block);
+            foreach (var (numbers, at, first, count) in rows.Parts(from => SearchRows(_n - from)))
             {
-                int start = part * Strips.Depth, depth = Math.Min(Strips.Depth, count - start);
-                if (depth > 0)
-                    Turned(0, _n, from + start, depth, mean, buffer.AsSpan(start * products.Stride));
-            });
-            products.AddSquare(buffer, count, _parallel);
+                ct.ThrowIfCancellationRequested();
+                for (int i = 0; i < some; i++)
+                {
+                    int from = (block + i) * RowsAtOnce, wide = Math.Min(RowsAtOnce, _d - from);
+                    var buffer = buffers[i];
+                    For(true, parts, _parallel, part =>
+                    {
+                        int start = part * Strips.Depth, depth = Math.Min(Strips.Depth, wide - start);
+                        if (depth > 0)
+                            Turned(numbers, at, count, from + start, depth, mean, buffer.AsSpan(start * products.Stride), first);
+                    });
+                }
+            }
+            for (int i = 0; i < some; i++)
+                products.AddSquare(buffers[i], Math.Min(RowsAtOnce, _d - (block + i) * RowsAtOnce), _parallel);
         }
 
         products.Mirror();
@@ -242,7 +253,12 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
 
         int width = Strips.RoundUp(kept), length = Strips.RoundUp(_d);
         var result = new double[width * length];
-        AddTurnedProduct(0, _n, mean, ToStrips(vectors, _n), Strips.RoundUp(_n), width, result);
+        var factors = ToStrips(vectors, _n);
+        foreach (var (numbers, at, first, count) in rows.Parts(from => SearchRows(_n - from)))
+        {
+            ct.ThrowIfCancellationRequested();
+            AddTurnedProduct(numbers, at, count, mean, factors, first, Strips.RoundUp(_n), width, result);
+        }
 
         // A component along which nothing varies comes out as rounding errors. Any direction that is left will do.
         var directions = FromStrips(result, length, kept, _d);
@@ -257,16 +273,24 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
     {
         int parts = Math.Clamp(_n / RowsAtOnce, 1, 32);
         var sums = new double[parts][];
-        bool isUsable = true;
-        For(parts > 1, parts, _parallel, part =>
-        {
-            int from = (int)((long)_n * part / parts), end = (int)((long)_n * (part + 1) / parts);
+        for (int part = 0; part < parts; part++)
             sums[part] = new double[Strips.RoundUp(_d)];
-            if (!AddSums(rows.Values, from, end - from, sums[part]))
-                Volatile.Write(ref isUsable, false);
-        });
-        if (!isUsable)
-            throw rows.FindProblem();
+        bool isUsable = true;
+        if (rows.IsHeld)
+        {
+            For(parts > 1, parts, _parallel, part =>
+            {
+                int from = Start(part, parts);
+                if (!AddSums(rows.Values, from, Start(part + 1, parts) - from, sums[part]))
+                    Volatile.Write(ref isUsable, false);
+            });
+            if (!isUsable)
+                throw rows.FindProblem();
+        }
+        else
+            foreach (var (values, first, part, count) in PartsInOrder(parts))
+                if (!AddSums(values, 0, count, sums[part]))
+                    throw rows.FindProblem(values, 0, count, first)!;
 
         var mean = sums[0];
         for (int part = 1; part < parts; part++)
@@ -280,19 +304,19 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
     // ── Products with the centered rows x, never kept as a whole ──
 
     /// <summary>Some values of some rows, centered, as strips in which a row of the data is a column.</summary>
-    private void Turned(int row, int count, int value, int depth, double[] mean, Span<double> strips)
+    private void Turned(float[] values, int row, int count, int value, int depth, double[] mean, Span<double> strips, int column = 0)
     {
         for (int r = 0; r < count; r++)
         {
-            var from = rows[row + r].Slice(value, depth);
-            var to = strips[(r / Strips.Width * Strips.Width * Strips.Depth + r % Strips.Width)..];
+            var from = values.AsSpan((row + r) * _d + value, depth);
+            var to = strips[((column + r) / Strips.Width * Strips.Width * Strips.Depth + (column + r) % Strips.Width)..];
             for (int i = 0, at = 0; i < depth; i++, at += Strips.Width)
                 to[at] = from[i] - mean[value + i];
         }
     }
 
     /// <summary>result = x · vectors, for some rows. All matrices are strips, and <paramref name="width"/> columns wide.</summary>
-    private void Product(int from, int count, double[] mean, double[] vectors, int width, double[] result, int resultLength)
+    private void Product(float[] values, int from, int count, double[] mean, double[] vectors, int width, double[] result, int resultLength)
     {
         Array.Clear(result);
         int length = Strips.RoundUp(_d);
@@ -304,7 +328,7 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
             for (int value = 0; value < _d; value += Strips.Depth)
             {
                 int depth = Math.Min(Strips.Depth, _d - value);
-                Turned(from + first, some, value, depth, mean, buffer);
+                Turned(values, from + first, some, value, depth, mean, buffer);
                 for (int c = 0; c < width; c += Strips.Width)
                     for (int r = 0; r < some; r += Strips.Width)
                         Strips.AddProduct(
@@ -315,8 +339,9 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         });
     }
 
-    /// <summary>result += xᵀ · factors, for some rows.</summary>
-    private void AddTurnedProduct(int from, int count, double[] mean, double[] factors, int factorsLength, int width, double[] result)
+    /// <summary>result += xᵀ · factors, for some rows, whose factors start at <paramref name="factor"/>.</summary>
+    private void AddTurnedProduct(
+        float[] values, int from, int count, double[] mean, double[] factors, int factor, int factorsLength, int width, double[] result)
     {
         int length = Strips.RoundUp(_d);
         For(true, (_d + Strips.Depth - 1) / Strips.Depth, _parallel, part =>
@@ -330,12 +355,12 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
                 for (int r = 0; r < depth; r++)
                     for (int i = 0; i < some; i += Strips.Width)
                         Strips.Subtract(
-                            rows[from + row + r].Slice(first + i, Math.Min(Strips.Width, some - i)), mean.AsSpan(first + i),
+                            values.AsSpan((from + row + r) * _d + first + i, Math.Min(Strips.Width, some - i)), mean.AsSpan(first + i),
                             buffer.AsSpan(i * Strips.Depth + r * Strips.Width, Strips.Width));
                 for (int c = 0; c < width; c += Strips.Width)
                     for (int i = 0; i < some; i += Strips.Width)
                         Strips.AddProduct(
-                            buffer.AsSpan(i * Strips.Depth), factors.AsSpan(c * factorsLength + row * Strips.Width), depth,
+                            buffer.AsSpan(i * Strips.Depth), factors.AsSpan(c * factorsLength + (factor + row) * Strips.Width), depth,
                             result.AsSpan(c * length + (first + i) * Strips.Width), Strips.Width);
             }
             ArrayPool<double>.Shared.Return(buffer);
@@ -446,12 +471,11 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         var right = ToStrips(vectors, _d);
         var result = new double[(long)width * length];
         var middle = new double[width * RowsInSearch];
-        for (int from = 0; from < _n; from += RowsInSearch)
+        foreach (var (values, at, _, count) in rows.Parts(from => Math.Min(RowsInSearch, SearchRows(_n - from))))
         {
             ct.ThrowIfCancellationRequested();
-            int count = Math.Min(RowsInSearch, _n - from);
-            Product(from, count, mean, right, width, middle, RowsInSearch);
-            AddTurnedProduct(from, count, mean, middle, RowsInSearch, width, result);
+            Product(values, at, count, mean, right, width, middle, RowsInSearch);
+            AddTurnedProduct(values, at, count, mean, middle, 0, RowsInSearch, width, result);
         }
         return FromStrips(result, length, vectors.Length, _d);
     }
@@ -461,17 +485,56 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
     {
         int parts = Math.Clamp(_n / RowsAtOnce, 1, 32);
         var sums = new double[parts];
-        For(parts > 1, parts, _parallel, part =>
+        void Add(float[] values, int at, int count, int part, double[] centered)
         {
-            var centered = new double[_d];
-            for (int r = (int)((long)_n * part / parts); r < (int)((long)_n * (part + 1) / parts); r++)
+            for (int r = at; r < at + count; r++)
             {
-                Strips.Subtract(rows[r], mean, centered);
+                Strips.Subtract(values.AsSpan(r * _d, _d), mean, centered);
                 sums[part] += Dot(centered, centered);
             }
-        });
+        }
+        if (rows.IsHeld)
+            For(parts > 1, parts, _parallel, part =>
+            {
+                int from = Start(part, parts);
+                Add(rows.Values, from, Start(part + 1, parts) - from, part, new double[_d]);
+            });
+        else
+        {
+            var centered = new double[_d];
+            foreach (var (values, _, part, count) in PartsInOrder(parts))
+            {
+                ct.ThrowIfCancellationRequested();
+                Add(values, 0, count, part, centered);
+            }
+        }
         return sums.Sum();
     }
+
+    /// <summary>Rows that are read again, cut where the parts of all rows end.</summary>
+    private IEnumerable<(float[] Values, int First, int Part, int Count)> PartsInOrder(int parts)
+    {
+        int part = 0, room = rows.RowsAtHand;
+        foreach (var (values, first, count) in rows.Chunks(from =>
+        {
+            int end = 1;
+            while (Start(end, parts) <= from)
+                end++;
+            return Math.Min(room, Start(end, parts) - from);
+        }))
+        {
+            while (Start(part + 1, parts) <= first)
+                part++;
+            yield return (values, first, part, count);
+        }
+    }
+
+    /// <summary>
+    /// How many rows are multiplied next: a whole number of <see cref="Strips.Depth"/> until the end, so that every sum
+    /// adds its terms in the same order however they are cut.
+    /// </summary>
+    private int SearchRows(int left)
+        => Math.Min(left, rows.IsHeld ? left : Math.Max(Strips.Depth, Math.Min(RowsInSearch, rows.RowsAtHand / Strips.Depth * Strips.Depth)));
 
     private double[][] Mix(List<double[]> vectors, double[][] mixes)
     {

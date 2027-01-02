@@ -193,7 +193,7 @@ internal static class Recomputing
             graph.Inputs, [.. graph.Outputs.Select(now)], graph.Weights,
             [.. graph.Updates.Select(u => u with { Value = now(u.Value), Rows = u.Rows is { } rows ? now(rows) : null })])
         {
-            Summed = [.. graph.Summed.Select(s => s with { Value = now(s.Value), When = s.When is { } when ? now(when) : null })]
+            Summed = [.. graph.Summed.Select(s => s with { Value = now(s.Value) })]
         };
 
     // It belongs to no call, so that it is never taken for a value of a part.

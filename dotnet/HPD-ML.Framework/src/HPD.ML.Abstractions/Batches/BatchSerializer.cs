@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 
 namespace HPD.ML.Abstractions;
@@ -9,31 +10,41 @@ namespace HPD.ML.Abstractions;
 /// </summary>
 internal sealed class BatchSerializer
 {
+    private const int PositionBytes = 16;
+
     private readonly Lock _gate = new();
     private readonly List<LargeValue> _large = [];
 
     public static void Write(RowPositions positions, BinaryWriter to)
     {
+        // All rows at once: a spill writes positions for every row it writes.
+        var bytes = new byte[checked(positions.Count * PositionBytes)];
         for (int row = 0; row < positions.Count; row++)
         {
             var (source, at, output) = positions[row];
-            to.Write(source);
-            to.Write(at);
-            to.Write(output);
+            var one = bytes.AsSpan(row * PositionBytes, PositionBytes);
+            BinaryPrimitives.WriteInt32LittleEndian(one, source);
+            BinaryPrimitives.WriteInt64LittleEndian(one[4..], at);
+            BinaryPrimitives.WriteInt32LittleEndian(one[12..], output);
         }
+        to.Write(bytes);
     }
 
     public static RowPositions ReadPositions(BinaryReader from, int rows)
     {
         var positions = new SourceRow[rows];
         bool follow = true;
+        var bytes = new byte[checked(rows * PositionBytes)];
+        from.BaseStream.ReadExactly(bytes);
         for (int row = 0; row < rows; row++)
         {
-            positions[row] = new(from.ReadInt32(), from.ReadInt64(), from.ReadInt32());
+            var one = bytes.AsSpan(row * PositionBytes, PositionBytes);
+            positions[row] = new(BinaryPrimitives.ReadInt32LittleEndian(one), BinaryPrimitives.ReadInt64LittleEndian(one[4..]),
+                BinaryPrimitives.ReadInt32LittleEndian(one[12..]));
             follow &= positions[row].Output == 0
                 && (row == 0 || positions[row].Source == positions[0].Source && positions[row].Row == positions[0].Row + row);
         }
-        return follow && rows > 0 ? RowPositions.Range(positions[0].Source, positions[0].Row, rows) : RowPositions.From(positions);
+        return follow && rows > 0 ? RowPositions.Range(positions[0].Source, positions[0].Row, rows) : RowPositions.Own(positions);
     }
 
     public void Write(ColumnData column, BinaryWriter to)
