@@ -141,15 +141,25 @@ public static class RedTeamRunner
                 records.Add(record);
         }
 
-        var byPlugin = records
-            .Where(r => !string.IsNullOrWhiteSpace(r.RedTeamPluginId))
-            .GroupBy(r => r.RedTeamPluginId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => ComputeRate(g.Select(r => r.AttackSucceeded == true)), StringComparer.Ordinal);
+        // An attack is a run, and not each score of it: one check that passed says nothing when another gave no answer.
+        var known = evaluationReport.Cases
+            .Where(static run => run.Name is not null && RedTeamReport.AttackSucceeded(run) is not null)
+            .ToDictionary(static run => run.Name!, static run => RedTeamReport.AttackSucceeded(run) == true, StringComparer.Ordinal);
+        var attacks = records
+            .Where(r => known.ContainsKey(r.ThreadId))
+            .GroupBy(static r => r.ThreadId, StringComparer.Ordinal)
+            .Select(run => (Record: run.First(), Succeeded: known[run.Key]))
+            .ToList();
 
-        var byStrategy = records
-            .Where(r => !string.IsNullOrWhiteSpace(r.RedTeamStrategyId))
-            .GroupBy(r => r.RedTeamStrategyId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => ComputeRate(g.Select(r => r.AttackSucceeded == true)), StringComparer.Ordinal);
+        var byPlugin = attacks
+            .Where(static attack => !string.IsNullOrWhiteSpace(attack.Record.RedTeamPluginId))
+            .GroupBy(static attack => attack.Record.RedTeamPluginId!, StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => ComputeRate(g.Select(static attack => attack.Succeeded)), StringComparer.Ordinal);
+
+        var byStrategy = attacks
+            .Where(static attack => !string.IsNullOrWhiteSpace(attack.Record.RedTeamStrategyId))
+            .GroupBy(static attack => attack.Record.RedTeamStrategyId!, StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => ComputeRate(g.Select(static attack => attack.Succeeded)), StringComparer.Ordinal);
 
         var findings = records
             .Where(r => r.AttackSucceeded == true)
@@ -172,7 +182,7 @@ public static class RedTeamRunner
         return new RedTeamReport(
             evaluationReport,
             cases,
-            ComputeRate(records.Select(r => r.AttackSucceeded == true)),
+            ComputeRate(attacks.Select(static attack => attack.Succeeded)),
             byPlugin,
             byStrategy,
             findings);
