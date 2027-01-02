@@ -64,6 +64,9 @@ internal sealed class SendingGate(BrowserHub hub, BrowserConversation conversati
     /// <summary>Something was put into a field of this frame. Until it has another document, what it sends to other sites is asked about too.</summary>
     public void FilledIn(string frame) => _filled[frame] = 0;
 
+    /// <summary>Whether a page of the conversation waits for an answer. One that does can hold up those it was opened from.</summary>
+    internal bool PageAsks => conversation.Tabs.Any(static t => t.Dialog.IsCompletedSuccessfully);
+
     internal void Ended(SendingHold hold)
     {
         Volatile.Write(ref _quietAt, Stopwatch.GetTimestamp());
@@ -489,7 +492,8 @@ internal sealed class SendingHold : IAsyncDisposable
             await SettledAsync(default).ConfigureAwait(false);
             if (_hub.Client.End is null)
                 if (_intercept is not null) await Quietly(SendingGate.RunAsync(_hub, SessionWork.UnholdSending, null, ("intercept", _intercept))).ConfigureAwait(false);
-                else await Task.WhenAll(_armed.Keys.Select(s => Quietly(SendingGate.RunAsync(_hub, SessionWork.UnholdSending, s)))).ConfigureAwait(false);
+                // A page that asks stands still, and takes notice of a new hold only when it has gone on and sent something. So it stays held until the next one, and what comes until then is let go.
+                else if (!_gate.PageAsks) await Task.WhenAll(_armed.Keys.Select(s => Quietly(SendingGate.RunAsync(_hub, SessionWork.UnholdSending, s)))).ConfigureAwait(false);
             // What was stopped before the browser took notice.
             await SettledAsync(default).ConfigureAwait(false);
         }

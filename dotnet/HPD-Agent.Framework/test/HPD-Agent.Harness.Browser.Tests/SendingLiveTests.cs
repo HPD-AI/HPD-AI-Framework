@@ -86,6 +86,7 @@ public sealed class SendingLiveTests(ITestOutputHelper output)
                         <!doctype html><title>Order</title><form method=post action=/pay><label>Mugs <input name=mugs></label><label>Card <input name=password type=password></label><button>Pay</button></form>
                         <button onclick="fetch('/save',{method:'POST',body:'mugs=1'}).then(()=>this.after('Saved'),()=>this.after('Not saved'))">Save</button>
                         <button onclick="this.after('More')">More</button>
+                        <button onclick="if(confirm('Sure?'))fetch('/drop',{method:'POST',body:new URLSearchParams({id:7})}).then(()=>this.after('Dropped'),()=>this.after('Kept'))">Drop</button>
                         """),
                     "/frame" => ("200 OK", "", "<script>onmessage=()=>fetch('/from-frame',{method:'POST',body:'item=mug'})</script>"),
                     "/moved" => ("307 Temporary Redirect", "Location: /target\r\n", ""),
@@ -109,7 +110,7 @@ public sealed class SendingLiveTests(ITestOutputHelper output)
         public Shop Shop => shop;
         public BrowserHub Hub => hub;
 
-        public static async Task<Stage> OpenAsync(string name)
+        public static async Task<Stage> OpenAsync(string name, Shop? shop = null)
         {
             BrowserService browser = name switch
             {
@@ -122,7 +123,7 @@ public sealed class SendingLiveTests(ITestOutputHelper output)
             environment.Services["browser"] = browser;
             var session = await ((IAgentEnvironment)environment).OpenAsync(new() { RuntimeId = "test" });
             var service = Assert.Single((await session.ForAgentAsync(new() { Files = AgentFileAccess.None, Services = ["browser"] })).Services);
-            return new(session, new(), await BrowserHub.ForAsync((IBrowser)await service.OpenAsync()));
+            return new(session, shop ?? new(), await BrowserHub.ForAsync((IBrowser)await service.OpenAsync()));
         }
 
         private static string? Variable(string name) => System.Environment.GetEnvironmentVariable(name);
@@ -392,6 +393,23 @@ public sealed class SendingLiveTests(ITestOutputHelper output)
                 shop.Arrived.Should().Contain("/pay");
                 break;
         }
+    }
+
+    /// <summary>What an answer to a question of the page's lets go is asked about as well.</summary>
+    [SkippableTheory]
+    [InlineData("shell")]
+    [InlineData("firefox")]
+    public async Task What_comes_of_an_answer_is_asked_about(string name)
+    {
+        await using var shop = new Shop();
+        await using var stage = await Stage.OpenAsync(name, shop);
+        await using var conversation = await stage.Hub.OpenConversationAsync();
+        List<string> asked = [];
+        var options = new ActOptions { Ask = (sending, _) => { asked.Add($"{sending.Step} {sending.Address}"); return Task.FromResult(new SendingAnswer(false, "No.")); } };
+        foreach (var steps in new[] { """{"step":"navigate","to":"http://shop.example/order"}""", """{"step":"click","on":{"name":"Drop"}}""", """{"step":"answerDialog","accept":true}""" })
+            output.WriteLine(JsonSerializer.Serialize(await new BrowserActor(conversation, options).RunAsync(ContractTests.Steps(steps), default), BrowserJson.Default.BrowserActResult));
+        asked.Should().Equal("answerDialog http://shop.example/drop");
+        shop.Arrived.Should().BeEmpty();
     }
 
     /// <summary>As somebody who builds an agent writes it.</summary>

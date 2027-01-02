@@ -1,0 +1,11 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Reading club: your account</title><style>body{font:16px sans-serif;margin:20px}label{display:block;margin:12px 0}.bad{color:#b00}</style>
+<h1>Your account</h1><div role=tablist><button role=tab aria-selected=true id=t1>Profile</button> <button role=tab aria-selected=false id=t2>Messages</button></div>
+<section id=s1><label>Name <input id=name value="Ada Mensah"></label><label>Phone <input id=phone value="+233 24 000 1111"></label><button id=b1>Save profile</button><p role=alert class=bad id=e1></p></section>
+<section id=s2 hidden><label><input type=checkbox id=news checked> Send me the newsletter</label><label><input type=checkbox id=rem checked> Remind me of meetings</label><label>Language <select id=lang><option>English<option>French<option>Twi</select></label><button id=b2>Save messages</button><p role=status id=e2></p></section>
+<script>
+t1.onclick=()=>{s1.hidden=false;s2.hidden=true;t1.ariaSelected='true';t2.ariaSelected='false'};t2.onclick=()=>{s1.hidden=true;s2.hidden=false;t2.ariaSelected='true';t1.ariaSelected='false'};
+const send=(u,o)=>fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o)}).then(r=>r.json());
+b1.onclick=async()=>{e1.textContent='';const a=await send('/profile',{name:name_.value,phone:phone.value});e1.textContent=a.error||'Saved.';e1.className=a.error?'bad':''};
+b2.onclick=async()=>{const a=await send('/messages',{newsletter:news.checked,reminders:rem.checked,language:lang.value});e2.textContent='Saved.'};const name_=document.getElementById('name');
+(async()=>{const a=await(await fetch('/account')).json();name_.value=a.name;phone.value=a.phone;news.checked=a.newsletter;rem.checked=a.reminders;lang.value=a.language})();
+</script>

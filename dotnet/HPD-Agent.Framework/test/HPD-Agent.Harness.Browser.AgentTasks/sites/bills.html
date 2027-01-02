@@ -1,0 +1,5 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Bills</title><style>body{font:15px sans-serif;margin:20px}td,th{padding:4px 12px;text-align:left}</style><h1>Bills</h1>
+<div id=q></div><table><thead><tr><th>Number<th>Supplier<th>Date<th>Amount<th>State</tr></thead><tbody id=t></tbody></table><p id=n></p><button id=more>Show more</button>
+<script>
+let all=[];async function load(){const d=await(await fetch('/bills?from='+all.length)).json();all.push(...d.rows);t.insertAdjacentHTML('beforeend',d.rows.map(r=>`<tr><td>${r.id}<td>${r.by}<td>${r.date}<td>${r.amount}<td>${r.paid?'Paid':'Open'}</tr>`).join(''));n.textContent=`${all.length} of ${d.total}`;more.hidden=all.length>=d.total}more.onclick=load;load();
+</script>

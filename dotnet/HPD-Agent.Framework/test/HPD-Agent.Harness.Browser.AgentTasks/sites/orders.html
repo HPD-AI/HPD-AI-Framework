@@ -1,0 +1,5 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>My orders</title><style>body{font:16px sans-serif;margin:20px}article{border:1px solid #ccc;padding:10px;margin:10px 0}</style><h1>My orders</h1>
+<article><h2>Order 1041</h2><p>Garden chair. Being packed.</p><button onclick=c(1041)>Cancel order</button> <button onclick=d(1041)>Details</button></article>
+<article><h2>Order 1042</h2><p>Desk lamp. With the carrier since yesterday.</p><button disabled>Cancel order</button> <button onclick=d(1042)>Details</button></article>
+<article><h2>Order 1043</h2><p>Bookshelf. Being packed.</p><button onclick=c(1043)>Cancel order</button> <button onclick=d(1043)>Details</button></article><p role=status id=s></p>
+<script>const c=async n=>{if(confirm(`Cancel order ${n}?`)){await fetch('/cancel',{method:'POST',body:new URLSearchParams({order:n})});s.textContent=`Order ${n} is cancelled.`}};const d=n=>s.textContent=n==1042?'Order 1042 left our house and cannot be cancelled any more. You can send it back within 30 days.':`Order ${n} leaves our house tomorrow.`</script>

@@ -266,6 +266,7 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
     {
         var parsed = KeyChord.Parse(chord);
         ((int)parsed.Held, parsed.Name).Should().Be((held, name));
+        foreach (var (written, meant) in new[] { ("ArrowDown", "down"), ("Return", "enter"), ("Esc", "escape"), ("Control+a", "ctrl+a"), ("cmd+c", "meta+c") }) KeyChord.Parse(written).Should().Be(KeyChord.Parse(meant));
         KeyChord.Parse("primary+a").On(mac: true).Should().Be(KeyModifiers.Meta);
         KeyChord.Parse("primary+a").On(mac: false).Should().Be(KeyModifiers.Ctrl);
     }

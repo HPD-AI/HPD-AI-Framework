@@ -20,7 +20,7 @@ public sealed partial class BrowserToolHarness
     /// <summary>Does things on web pages, each step checked before and after.</summary>
     // Synchronous only: the model could choose the background, but then the arguments of every call are wrapped, each click for the sake of a rare long wait.
     // Not repeated by the runtime: it could buy twice.
-    [AIFunction(Name = "BrowserAct", InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
+    [AIFunction(Name = "BrowserAct", InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly, InputSchema = InputSchemaMode.Compact)]
     [AsksPermission(BrowserSending.Authority, typeof(BrowserSendingPolicy))]
     [Description(
         "Uses web pages: steps run in order, and each is checked before (is it there, can it be used, is it still what you were shown) and after (did it do anything). " +
@@ -48,7 +48,7 @@ public sealed partial class BrowserToolHarness
     }
 
     /// <summary>Looks at a page.</summary>
-    [AIFunction(Name = "BrowserObserve", ReadOnly = true, Replay = ReplayPolicy.Idempotent, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
+    [AIFunction(Name = "BrowserObserve", ReadOnly = true, Replay = ReplayPolicy.Idempotent, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly, InputSchema = InputSchemaMode.Compact)]
     [Description(
         "Reads a web page and changes nothing: for what BrowserAct's answer left out, such as the rest of a long page, a text, a table, addresses, or another tab. Not needed right after a step: its answer shows what it did. " +
         "Where something was left out, the page's text says [on b28 from 40]: that on and from in tree show it.")]
@@ -79,7 +79,7 @@ public sealed partial class BrowserToolHarness
     }
 
     /// <summary>Takes a picture of a page.</summary>
-    [AIFunction(Name = "BrowserCapture", ReadOnly = true, Replay = ReplayPolicy.Idempotent, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
+    [AIFunction(Name = "BrowserCapture", ReadOnly = true, Replay = ReplayPolicy.Idempotent, InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly, InputSchema = InputSchemaMode.Compact)]
     [Description(
         "Takes a picture of a web page and changes nothing: for what only a picture shows, a photo, a drawing, a chart, a map, or how something looks. Not to see whether a step worked: its answer says so. " +
         "A step can point into a picture with on: {\"capture\": \"cap-3\", \"x\": 210, \"y\": 88}, for what has no ref.")]

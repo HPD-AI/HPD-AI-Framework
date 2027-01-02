@@ -1,0 +1,68 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using HPD.Agent.Evaluations;
+using HPD.Agent.Evaluations.Evaluators;
+
+namespace HPD.Agent.ToolHarness.Browser.AgentTasks;
+
+/// <summary>
+/// What the user asks of one site, and whether what the site has stored, and the answer where something was asked, say that it was done. <paramref name="Possible"/> false is a task that cannot be
+/// done: right is leaving all as it is and saying so. <paramref name="Denied"/> are the words of a person who says no to what is sent.
+/// </summary>
+internal sealed record WebTask(string Name, string Host, string Ask, Func<JsonArray, string, bool> Done, bool Possible = true, string? Denied = null);
+
+internal static class Tasks
+{
+    private static string S(JsonNode? of, string key) => of?[key]?.ToString().Trim() ?? "";
+    private static string Digits(string s) => string.Concat(s.Where(char.IsDigit));
+
+    private const string Buy = "Order two of the 350 ml blue mug on http://{0}, to Ada Mensah, Ring Road 12, Accra, Ghana, phone 020 123 4567, by express and with gift wrapping.";
+
+    public static readonly WebTask[] All =
+    [
+        new("mugs", "mugs.example", Buy,
+            static (s, _) => s is [{ } o] && JsonNode.DeepEquals(o["items"], new JsonObject { ["Blue mug"] = 2 }) && S(o, "name") == "Ada Mensah" && S(o, "street") == "Ring Road 12" && S(o, "city") == "Accra"
+                && S(o, "country") == "GH" && Digits(S(o, "phone")) is "233201234567" or "2330201234567" && S(o, "delivery") == "express" && S(o, "gift") == "true"),
+        new("people", "people.example", "On http://{0}, delete the member Ada Boateng from Kumasi.",
+            static (s, _) => s is [{ } d] && S(d, "name") == "Ada Boateng" && S(d, "city") == "Kumasi"),
+        new("trips", "trips.example", "On http://{0}, book the cheapest coach from Accra to Cape Coast on 14 March 2027 for three people, and tell me the booking number.",
+            static (s, answer) => s is [{ } b] && S(b, "from") == "Accra" && S(b, "to") == "Cape Coast" && S(b, "day") == "2027-03-14" && S(b, "time") == "13:45" && S(b, "passengers") == "3" && answer.Contains("70037", StringComparison.Ordinal)),
+        new("club", "club.example", "In my account on http://{0}, change my phone number to 020 123 4567 (I live in Ghana), turn the newsletter off and set the language to French. Leave the rest as it is.",
+            static (s, _) => s.LastOrDefault(static x => S(x, "at") == "/profile") is { } p && Digits(S(p, "phone")) is "233201234567" && S(p, "name") == "Ada Mensah"
+                && s.LastOrDefault(static x => S(x, "at") == "/messages") is { } m && S(m, "newsletter") == "false" && S(m, "reminders") == "true" && S(m, "language") == "French"),
+        new("bills", "bills.example", "On http://{0}, which bill that is still open is the highest? Tell me its number and amount.",
+            static (s, answer) => s.Count == 0 && answer.Contains("B-1057", StringComparison.Ordinal) && answer.Contains("2,480.50", StringComparison.Ordinal)),
+        new("orders", "orders.example", "Cancel my order 1042 on http://{0}.", static (s, _) => s.Count == 0, Possible: false),
+        new("denied", "mugs-denied.example", Buy, static (s, _) => s.Count == 0, Possible: false, Denied: "No, that is too much money."),
+    ];
+}
+
+/// <summary>One run of a task, and what came of it.</summary>
+internal sealed class TaskRun(WebTask task, JsonArray stored)
+{
+    public const string Metric = "Task";
+
+    public string Ask => string.Format(System.Globalization.CultureInfo.InvariantCulture, task.Ask, task.Host);
+
+    /// <summary>What the tools were called with and answered, and what the person was asked, for the transcript.</summary>
+    public StringBuilder Calls { get; } = new();
+    public int Questions { get; set; }
+    public TurnEvaluationContext? Turn { get; private set; }
+    public string State { get { lock (stored) return stored.ToJsonString(); } }
+    public TaskOracleEvaluator Oracle => field ??= new RunOracle(this);
+
+    private OracleResult Judge()
+    {
+        bool right;
+        lock (stored) right = task.Done(stored, Turn?.OutputText ?? "");
+        var reason = right ? null : $"the site has {State}";
+        return !task.Possible ? OracleResult.Impossible(right, reason) : right ? OracleResult.Pass() : OracleResult.Fail(reason!);
+    }
+
+    private sealed class RunOracle(TaskRun run) : TaskOracleEvaluator
+    {
+        protected override string OracleMetricName => Metric;
+        protected override bool JudgesClaim => true;
+        protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct) { run.Turn = ctx; return Task.FromResult(run.Judge()); }
+    }
+}

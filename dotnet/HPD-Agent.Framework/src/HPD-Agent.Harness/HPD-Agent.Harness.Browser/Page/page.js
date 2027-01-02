@@ -372,7 +372,10 @@
           if (!n.name && (n.control || large(n))) return null;
           if (n.role === 'image') return n.name ? `[image ${quote(n.name)}]` : '';
           const states = n.states;
-          return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refIn(n.e)}${!states.length ? '' : states.length === 1 && states[0] === 'focused' ? aside(' focused') : ' ' + held(states)}${reads(n) ? ` shows ${quote(reads(n))}` : ''}]`;
+          // What a status says is the whole point of it: a counter, a result.
+          let says = '';
+          if (n.role === 'status') for (const k of n.kids) { const part = inline(k, false); if (part === null) return null; says = join(says, part); }
+          return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refIn(n.e)}${!states.length ? '' : states.length === 1 && states[0] === 'focused' ? aside(' focused') : ' ' + held(states)}${reads(n) ? ` shows ${quote(reads(n))}` : ''}${says.trim() ? ': ' + says.trim() : ''}]`;
         }
       }
       let out = '', blocks = 0;

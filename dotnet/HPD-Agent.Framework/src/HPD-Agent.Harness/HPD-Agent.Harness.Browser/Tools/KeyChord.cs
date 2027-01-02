@@ -13,6 +13,12 @@ internal readonly record struct KeyChord(KeyModifiers Held, bool HoldsPrimary, s
 
     public KeyModifiers On(bool mac) => HoldsPrimary ? Held | (mac ? KeyModifiers.Meta : KeyModifiers.Ctrl) : Held;
 
+    /// <summary>What others call them, and what models write. Each means one key only.</summary>
+    private static string Known(string name) => name.ToLowerInvariant() switch
+    {
+        "arrowup" => "up", "arrowdown" => "down", "arrowleft" => "left", "arrowright" => "right", "return" => "enter", "esc" => "escape", "control" => "ctrl", "cmd" or "command" => "meta", "option" => "alt", var other => other,
+    };
+
     /// <exception cref="BrowserException">There is no such key, or it can be read in two ways.</exception>
     public static KeyChord Parse(string chord)
     {
@@ -23,7 +29,7 @@ internal readonly record struct KeyChord(KeyModifiers Held, bool HoldsPrimary, s
         var (held, primary) = (KeyModifiers.None, false);
         foreach (var part in before.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var name = part.ToLowerInvariant();
+            var name = Known(part);
             if (name == Primary) primary = true;
             else if (BrowserKeys.Modifiers.FirstOrDefault(m => m.Name == name) is { Name: not null } modifier) held |= modifier.Modifier;
             else if (BrowserKeys.Named(name) is not null || part.Length == 1) throw new BrowserException(Refusal.UnsupportedKey, $"'{chord}' has two keys. One is pressed at a time: put the others in steps of their own.");
@@ -31,7 +37,7 @@ internal readonly record struct KeyChord(KeyModifiers Held, bool HoldsPrimary, s
         }
 
         last = last.Trim();
-        if (BrowserKeys.Named(last.ToLowerInvariant()) is { } named) return new(held, primary, last.ToLowerInvariant(), named);
+        if (BrowserKeys.Named(Known(last)) is { } named) return new(held, primary, Known(last), named);
         if (last.Length == 1)
         {
             // With a modifier "Z" and "z" are the same key: shift is written out.
@@ -43,7 +49,7 @@ internal readonly record struct KeyChord(KeyModifiers Held, bool HoldsPrimary, s
 
         // It means either of two keys, which do different things.
         if (last.Equals("delete", StringComparison.OrdinalIgnoreCase)) throw new BrowserException(Refusal.AmbiguousKey, "'delete' is two keys. backspace removes what is before the cursor, forward_delete what is after it.");
-        if (BrowserKeys.Modifiers.Any(m => m.Name == last.ToLowerInvariant()) || last.Equals(Primary, StringComparison.OrdinalIgnoreCase)) throw new BrowserException(Refusal.UnsupportedKey, $"'{chord}' holds a key and presses none.");
+        if (BrowserKeys.Modifiers.Any(m => m.Name == Known(last)) || last.Equals(Primary, StringComparison.OrdinalIgnoreCase)) throw new BrowserException(Refusal.UnsupportedKey, $"'{chord}' holds a key and presses none.");
         throw Unknown(last);
     }
 

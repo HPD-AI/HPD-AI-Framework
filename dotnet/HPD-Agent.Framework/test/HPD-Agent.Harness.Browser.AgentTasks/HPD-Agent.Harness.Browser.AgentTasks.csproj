@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Real tasks for a real model: an agent with the browser harness on small sites that run here, judged by what the
+    site has stored, never by what the agent says. It calls a paid model, so nothing runs it by itself.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Browser/HPD-Agent.Harness.Browser.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/HPD-Agent.Evaluations/HPD-Agent.Evaluations.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.Providers/HPD-Agent.Providers.DeepSeek/HPD-Agent.Providers.DeepSeek.csproj" />
+    <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="sites/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

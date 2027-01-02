@@ -610,6 +610,16 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
         return (new(what.Ref, what.Role, what.Name, null, null, null, 1, null, true, got.Place, []), what);
     }
 
+    /// <summary>What a field suggests. It comes a moment after the text, and what is not chosen of it is often thrown away when the field is left.</summary>
+    private static async Task<JsonElement> SuggestionsAsync(PageActor actor, PageFind field, PageThing now, CancellationToken cancellationToken)
+    {
+        for (var until = System.Environment.TickCount64 + 1000; ; await Task.Delay(50, cancellationToken).ConfigureAwait(false))
+        {
+            var list = await actor.FieldAsync(field, "listed", [], cancellationToken).ConfigureAwait(false);
+            if (now.Role != "combobox" || !now.Is("expanded") && !now.Is("collapsed") || list.GetProperty("count").GetInt32() > 0 || System.Environment.TickCount64 > until) return list;
+        }
+    }
+
     /// <summary>Whether the field holds what was written. A page may write it its own way, and then says what it holds.</summary>
     private async Task<StepAnswer> WrittenAsync(PageActor actor, PageFind field, PageThing before, string text, string? wanted, bool fill, CancellationToken cancellationToken)
     {
@@ -622,7 +632,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
         if (fill && text.Length > 0 && before.Kind == "text")
         {
-            var list = await actor.FieldAsync(field, "listed", [], cancellationToken).ConfigureAwait(false);
+            var list = await SuggestionsAsync(actor, field, now, cancellationToken).ConfigureAwait(false);
             if (list.GetProperty("open").GetBoolean() && list.GetProperty("count").GetInt32() > 0 && (now.Role == "combobox" || list.GetProperty("expanded").GetBoolean()))
                 throw new StepFailed(answer with
                 {
@@ -699,7 +709,13 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
         if (step.Keys is { } keys)
             await actor.ChordAsync(field?.Place ?? new(conversation.Current!.Id), KeyChord.Parse(keys), await actor.OnMacAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         var came = await ComesAsync(actor, mark, field, cancellationToken).ConfigureAwait(false);
-        if (step.Keys is null) return came.Document || came.Dialog is not null ? new() { On = before!.On, Effect = Effects.Confirmed } : await WrittenAsync(actor, field!, before!, step.Text!, Wanted(), false, cancellationToken).ConfigureAwait(false);
+        if (step.Keys is null)
+        {
+            if (came.Document || came.Dialog is not null) return new() { On = before!.On, Effect = Effects.Confirmed };
+            // What it suggests is in the answer, so that nobody has to look for it.
+            if (step.Text!.Length > 0) await SuggestionsAsync(actor, field!, before!, cancellationToken).ConfigureAwait(false);
+            return await WrittenAsync(actor, field!, before!, step.Text, Wanted(), false, cancellationToken).ConfigureAwait(false);
+        }
 
         var changed = came.Seen || came.Focus || written is null && before is not null && field is not null && await HeldAsync(actor, field, cancellationToken).ConfigureAwait(false) is { } after && (after.Value != before.Value || !after.States.SequenceEqual(before.States));
         return new() { On = before?.On, Got = written?.Got, Effect = changed ? Effects.Confirmed : came.Looks > 0 || came.Requests > 0 || came.Dialog is not null ? Effects.Unverifiable : Effects.SuspectedNoop };

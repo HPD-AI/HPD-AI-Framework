@@ -1,0 +1,20 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Coach trips</title>
+<style>body{font:16px sans-serif;margin:20px}.f{position:relative;margin:14px 0}ul[role=listbox]{position:absolute;z-index:2;background:#fff;border:1px solid #888;margin:0;padding:0;width:260px;list-style:none}li{padding:6px;cursor:pointer}#cal{border:1px solid #888;width:300px;padding:8px;position:absolute;background:#fff;z-index:2}#cal table button{width:34px}</style>
+<h1>Book a coach</h1>
+<div class=f><label for=from>From</label> <input id=from role=combobox aria-expanded=false autocomplete=off></div>
+<div class=f><label for=to>To</label> <input id=to role=combobox aria-expanded=false autocomplete=off></div>
+<div class=f><span id=dl>Day</span> <button id=day aria-labelledby="dl day">Choose a day</button><div id=cal hidden></div></div>
+<div class=f>Passengers <button id=less aria-label="Fewer passengers">−</button> <output id=num>1</output> <button id=more aria-label="More passengers">+</button></div>
+<button id=search disabled>Find coaches</button><section aria-label=Coaches id=r></section>
+<script>
+const search_=document.getElementById('search');const cities=['Accra','Accra Airport','Aflao','Bolgatanga','Cape Coast','Elmina','Ho','Kumasi','Kumasi Kejetia','Koforidua','Sunyani','Takoradi','Tamale','Tema','Wa'];const pick={};let month=new Date(2027,0,1),n=1;const M=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const ready=()=>search_.disabled=!(pick.from&&pick.to&&pick.day);
+for(const id of['from','to']){const i=document.getElementById(id);i.oninput=()=>{pick[id]=null;ready();i.parentElement.querySelector('ul')?.remove();const q=i.value.toLowerCase();if(!q){i.ariaExpanded='false';return}setTimeout(()=>{i.parentElement.querySelector('ul')?.remove();const l=document.createElement('ul');l.role='listbox';l.id=id+'l';i.setAttribute('aria-controls',l.id);for(const c of cities.filter(c=>c.toLowerCase().includes(q))){const o=document.createElement('li');o.role='option';o.textContent=c;o.onmousedown=e=>{e.preventDefault();i.value=c;pick[id]=c;l.remove();i.ariaExpanded='false';ready()};l.append(o)}i.after(l);i.ariaExpanded='true'},300)};
+ i.onblur=()=>{i.parentElement.querySelector('ul')?.remove();i.ariaExpanded='false';if(!pick[id])i.value=''}}
+function draw(){const y=month.getFullYear(),k=month.getMonth(),first=(new Date(y,k,1).getDay()+6)%7,days=new Date(y,k+1,0).getDate();let h=`<button id=pm aria-label="Month before">‹</button> <b>${M[k]} ${y}</b> <button id=nm aria-label="Next month">›</button><table><tr>${['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>'<th>'+d).join('')}</tr><tr>${'<td>'.repeat(first)}`;
+ for(let d=1;d<=days;d++){h+=`<td><button data-d=${d}>${d}</button>`;if((first+d)%7==0)h+='</tr><tr>'}cal.innerHTML=h+'</tr></table>';pm.onclick=()=>{month=new Date(y,k-1,1);draw()};nm.onclick=()=>{month=new Date(y,k+1,1);draw()};
+ cal.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const d=String(b.dataset.d).padStart(2,'0');pick.day=`${y}-${String(k+1).padStart(2,'0')}-${d}`;day.textContent=`${b.dataset.d} ${M[k]} ${y}`;cal.hidden=true;ready()})}
+day.onclick=()=>{cal.hidden=!cal.hidden;draw()};less.onclick=()=>num.textContent=n=Math.max(1,n-1);more.onclick=()=>num.textContent=n=n+1;
+search_.onclick=()=>{r.innerHTML='<p>Looking…</p>';setTimeout(()=>{r.innerHTML='<h2>'+pick.from+' to '+pick.to+'</h2><ul>'+[['06:30','GH₵ 140'],['09:15','GH₵ 165'],['13:45','GH₵ 120'],['17:00','GH₵ 150']].map(([t,p])=>`<li>${t} ${p} <button data-t=${t}>Book</button></li>`).join('')+'</ul>';
+ r.querySelectorAll('button').forEach(b=>b.onclick=async()=>{const a=await(await fetch('/book',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...pick,time:b.dataset.t,passengers:n})})).json();r.innerHTML=`<h2>Booked</h2><p>Your number is ${a.number}.</p>`})},700)};
+</script>

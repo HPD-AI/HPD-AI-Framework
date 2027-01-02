@@ -1,0 +1,18 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Mugs &amp; More</title>
+<style>body{font:16px sans-serif;margin:0 20px 120px}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.c{border:1px solid #ccc;padding:12px}#b{position:fixed;bottom:0;left:0;right:0;background:#222;color:#fff;padding:24px}label{display:block;margin:10px 0}.bad{color:#b00}</style>
+<header><a href="/">Mugs &amp; More</a> <nav aria-label=Main><a href="/#sale">Sale</a> <a href="/about">About us</a></nav> <button id=cart>Cart (0)</button></header>
+<main id=m></main>
+<div id=b role=region aria-label=Cookies>We use cookies for our mugs. <button onclick="this.parentElement.remove()">Accept all</button> <button onclick="this.parentElement.remove()">Only what is needed</button></div>
+<script>
+const names=[['Blue mug','350 ml, glazed',9.5],['Blue mug, large','500 ml, glazed',12.5],['Enamel mug, blue','Camping, 300 ml',11],['Green mug','350 ml, glazed',9.5],['White mug','350 ml',7],['Blue teapot','1.2 l',29],['Travel mug','Steel, 400 ml',19],['Blue mug, set of 6','350 ml each',49],['Espresso cup, blue','80 ml',6],['Red mug','350 ml, glazed',9.5],['Mug rack','Holds 8',24],['Saucer, blue','14 cm',4]];
+const cart={};const eu=n=>'€'+n.toFixed(2);const show=()=>cartButton.textContent=`Cart (${Object.values(cart).reduce((a,b)=>a+b,0)})`;const cartButton=document.getElementById('cart');
+function shop(){m.innerHTML='<h1>All our mugs</h1><div class=g>'+names.map((n,i)=>`<div class=c><h3>${n[0]}</h3><p>${n[1]}</p><p>${eu(n[2])}</p><button data-i=${i}>Add to cart</button></div>`).join('')+'</div>';
+ m.querySelectorAll('button').forEach(b=>b.onclick=()=>setTimeout(()=>{cart[b.dataset.i]=(cart[b.dataset.i]||0)+1;show()},250))}
+function basket(){const k=Object.keys(cart);m.innerHTML='<h1>Your cart</h1>'+(k.length?'<table><tr><th>Article<th>Price<th>Quantity<th></tr>'+k.map(i=>`<tr><td>${names[i][0]}<td>${eu(names[i][2])}<td><button data-i=${i} data-d=-1 aria-label="One less">−</button> ${cart[i]} <button data-i=${i} data-d=1 aria-label="One more">+</button><td><button data-i=${i} data-d=0>Remove</button></tr>`).join('')+'</table><button id=go>Go to checkout</button>':'<p>It is empty.</p>');
+ m.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const d=+b.dataset.d,i=b.dataset.i;cart[i]=d?cart[i]+d:0;if(!cart[i])delete cart[i];show();basket()});const g=document.getElementById('go');if(g)g.onclick=checkout}
+function checkout(){m.innerHTML=`<h1>Checkout</h1><form id=f><label>Full name <input name=name></label><label>Street and number <input name=street></label><label>City <input name=city></label><label>Country <select name=country><option value="">Choose…<option value=DE>Germany<option value=GH>Ghana<option value=PT>Portugal<option value=ES>Spain</select></label><label>Phone <input name=phone></label>
+<fieldset><legend>Delivery</legend><label><input type=radio name=delivery value=standard checked> Standard, free</label><label><input type=radio name=delivery value=express> Express, €9</label></fieldset><label><input type=checkbox name=gift> Gift wrapping</label><p class=bad role=alert id=e></p><button>Place order</button></form>`;
+ f.onsubmit=async v=>{v.preventDefault();const d=Object.fromEntries(new FormData(f));d.gift=!!d.gift;d.items=Object.fromEntries(Object.entries(cart).map(([i,n])=>[names[i][0],n]));let r;try{r=await fetch('/order',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)})}catch{e.textContent='We could not reach our server.';return}
+  const a=await r.json();if(a.error){e.textContent=a.error;return}m.innerHTML=`<h1>Thank you</h1><p>Your order ${a.number} is on its way to ${d.city}.</p>`}}
+cartButton.onclick=basket;setTimeout(shop,300);
+</script>

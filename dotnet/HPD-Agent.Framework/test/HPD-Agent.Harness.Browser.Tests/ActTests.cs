@@ -125,6 +125,8 @@ public sealed class ActTests(ITestOutputHelper output)
         new("the whole name is hidden or no control", "<h2>Delete</h2><button onclick=\"L('ALL')\">Delete all</button>", Click("""{"name":"Delete"}"""), "refused ambiguous_target", ""),
         new("a text for a button", "<p>Amount</p><button onclick=\"L('PAID');this.after('Paid')\">Pay</button>", Fill("""{"on":{"name":"Pay"},"value":"5"}"""), "refused not_editable", ""),
         new("a field whose button has the shorter name", "<label>Search all of it <input oninput=\"L(this.value)\"></label><button>Search</button>", """{"step":"type","on":{"name":"Search"},"text":"x"}""", "confirmed", "x"),
+        new("suggestions that come a little later", "<label>From <input id=i role=combobox aria-expanded=false aria-controls=l></label><ul id=l role=listbox hidden><li role=option>Accra<li role=option>Accra Airport</ul><script>i.oninput=()=>setTimeout(()=>{l.hidden=false;i.ariaExpanded='true'},400)</script>", Fill("""{"on":{"name":"From"},"value":"Accra"}"""), "partial suggestions_open", null, "Accra Airport"),
+        new("a counter between its buttons", "<p>Passengers <button>−</button> <output id=n>1</output> <button onclick=\"n.textContent=+n.textContent+1\">+</button></p>", Click("""{"name":"+"}"""), "confirmed", null, "status b2: 2"),
         new("typed on a link", "<a href='#x' onclick=\"L('PRESSED')\">Country</a>", """{"step":"type","on":{"name":"Country"},"text":"Ghana"}""", "refused not_editable", ""),
         new("another list is open", "<ul role=listbox aria-label=Recent><li role=option onclick=\"L('WRONG');this.append('!')\">Large<li role=option>Tiny</ul><button aria-haspopup=listbox aria-label=Size onclick=\"l.hidden=false\">M</button><ul id=l role=listbox hidden><li role=option onclick=\"L('right');l.hidden=true\">Large</ul>", Fill("""{"on":{"name":"Size"},"value":"Large"}"""), "confirmed", "right"),
         new("one that is chosen already is taken away", "<button aria-haspopup=listbox aria-controls=l aria-label=Colours onclick=\"l.hidden=false\">x</button><ul id=l role=listbox aria-multiselectable=true hidden><li role=option aria-selected=true onclick=\"this.ariaSelected=this.ariaSelected!='true';L('Red '+this.ariaSelected)\">Red<li role=option aria-selected=false onclick=\"this.ariaSelected='true';L('Blue')\">Blue</ul>", Fill("""{"on":{"name":"Colours"},"values":["Red","Blue"]}"""), "confirmed", "Blue"),
@@ -184,12 +186,22 @@ public sealed class ActTests(ITestOutputHelper output)
         await using var _ = session;
         var hub = await BrowserHub.ForAsync(browser);
         var (wrong, slow) = (new ConcurrentQueue<string>(), new ConcurrentQueue<(long Ms, string Name)>());
+        var open = new ConcurrentDictionary<string, byte>();
         var only = System.Environment.GetEnvironmentVariable("HPD_TEST_ONLY");
         // One that hangs holds the others up in Firefox, where they share a process.
-        await Parallel.ForEachAsync(Cases.Where(c => (only is null || c.Name.Contains(only)) && c.Name != Hangs), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (c, stop) => await OneAsync(c, stop));
+        await Parallel.ForEachAsync(Cases.Where(c => (only is null || c.Name.Contains(only)) && c.Name != Hangs), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (c, stop) => await NamedAsync(c, stop));
         if (only is null || Hangs.Contains(only)) await OneAsync(Cases.Single(static c => c.Name == Hangs), default);
         output.WriteLine("the slowest: " + string.Join(", ", slow.OrderByDescending(static s => s.Ms).Take(8).Select(static s => $"{s.Name} {s.Ms}")) + $"; all but the slowest ten take {slow.OrderBy(static s => s.Ms).Take(slow.Count - 10).Select(static s => s.Ms).DefaultIfEmpty().Average():0} ms");
         string.Concat(wrong).Should().BeEmpty();
+
+        // A browser that is gone says nothing of why: then it is one of those that were open.
+        async Task NamedAsync(Case c, CancellationToken stop)
+        {
+            open[c.Name] = 0;
+            try { await OneAsync(c, stop); }
+            catch (BrowserException e) when (e.Refusal == Refusal.BrowserLost) { throw new InvalidOperationException($"The browser ended while these were open: {string.Join(" | ", open.Keys)}", e); }
+            open.TryRemove(c.Name, out byte gone);
+        }
 
         async Task OneAsync(Case c, CancellationToken stop)
         {
@@ -224,7 +236,8 @@ public sealed class ActTests(ITestOutputHelper output)
             var log = "?";
             try
             {
-                foreach (var asking in conversation.Tabs.Where(static t => t.Dialog.IsCompletedSuccessfully)) await new PageActor(hub, conversation, asking).AnswerAsync(false, null, stop);
+                // One after the other, as long as more come.
+                for (var i = 0; i < 10 && conversation.Tabs.FirstOrDefault(static t => t.Dialog.IsCompletedSuccessfully) is { } asking; i++, await Task.Delay(200, stop)) await new PageActor(hub, conversation, asking).AnswerAsync(false, null, stop);
                 log = await ValueAsync(hub, conversation, tab, "log.join()").WaitAsync(TimeSpan.FromSeconds(8), stop);
             }
             catch (Exception e) when (e is BrowserException or TimeoutException or KeyNotFoundException) { log = e.Message; }

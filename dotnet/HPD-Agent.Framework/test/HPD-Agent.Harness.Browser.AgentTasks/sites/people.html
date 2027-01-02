@@ -1,0 +1,10 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Members</title><style>body{font:15px sans-serif;margin:20px}td,th{padding:4px 12px;text-align:left}</style>
+<h1>Members</h1><p id=n></p><table><thead><tr><th>Name<th>City<th>Since<th>Role<th></tr></thead><tbody id=t></tbody></table>
+<nav aria-label=Pages id=p></nav><p role=status id=s></p>
+<script>
+let at=1;async function load(k){at=k;const d=await(await fetch('/members?page='+k)).json();n.textContent=`${d.total} members, page ${k} of ${d.pages}`;
+ t.innerHTML=d.rows.map(r=>`<tr><td>${r.name}<td>${r.city}<td>${r.since}<td>${r.role}<td><button data-id=${r.id}>Edit</button> <button class=x data-id=${r.id}>Delete</button></tr>`).join('');
+ p.innerHTML=(k>1?'<button id=pr>Previous</button> ':'')+`<span>${k}</span>`+(k<d.pages?' <button id=ne>Next</button>':'');const pr=document.getElementById('pr'),ne=document.getElementById('ne');if(pr)pr.onclick=()=>load(k-1);if(ne)ne.onclick=()=>load(k+1);
+ t.querySelectorAll('.x').forEach(b=>b.onclick=async()=>{if(!confirm('Delete this member for good?'))return;await fetch('/delete',{method:'POST',body:new URLSearchParams({id:b.dataset.id})});s.textContent='Deleted.';load(at)})}
+load(1);
+</script>
