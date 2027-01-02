@@ -11,18 +11,18 @@ public static class Tuning
     private const int FailuresToGiveUp = 3;
     private const int FoldsToJudge = 2;
     private const int UsualTrials = 50;
+    private const int FewestHeldBack = 20; // with fewer, one row is more than a twentieth of the score
 
     /// <summary>
-    /// Tries many settings and returns the best, trained on all rows. Every try is measured by cross-validation on the
-    /// same folds, one try at a time. They are split as <see cref="TuningOptions.SplitBy"/> says, and otherwise at
+    /// Tries many settings and returns the best, trained on all rows. Before that, a fifth of the rows is held back
+    /// (<see cref="TuningOptions.HeldBack"/>): the search chooses without them, and they say how good its choice is
+    /// (<see cref="TuningResult.HeldBackScore"/>). Every try is measured by cross-validation on the
+    /// same folds of the other rows, one try at a time. They are split as <see cref="TuningOptions.SplitBy"/> says, and otherwise at
     /// random, or by the groups of the learner if it has some. The first try uses what is given as the start of each setting, the next ones are
     /// random, and from the eleventh on they stay near those that did well. A try that is worse than the best one on
     /// each of its first two folds is stopped there.
     /// </summary>
-    /// <param name="data">
-    /// The training rows. The score of the best try is too good, as it is the best of many:
-    /// <see cref="TuningOptions.HeldBack"/> says how good the choice really is.
-    /// </param>
+    /// <param name="data">The training rows. The returned model is trained on all of them.</param>
     /// <param name="build">
     /// Makes the learner of one try. It asks the <see cref="Trial"/> for each value that may change. Which values it asks
     /// for may depend on those it got before.
@@ -60,6 +60,7 @@ public static class Tuning
         IReadOnlyList<string> foldGroups = [];
         Table searched = rows;
         TableView? held = null;
+        string? noScore = null;
         var environment = options.Seed is { } seed ? new DefaultExecutionEnvironment(seed: seed) : null;
         var proposer = new TrialProposer(options.Seed);
         int most = options.MaxTrials ?? (options.TimeLimit is null ? UsualTrials : int.MaxValue);
@@ -79,15 +80,7 @@ public static class Tuning
                 var groups = (learner as IHasGroups)?.GroupColumns ?? [];
                 if (folds is null)
                 {
-                    if (options.HeldBack > 0)
-                    {
-                        var split = rows.SplitFor(groups, options.HeldBack, options.SplitBy, foldSeed);
-                        if (split.Test.RowCount == 0)
-                            throw new InvalidOperationException(
-                                $"TuningOptions.HeldBack of {options.HeldBack} leaves no row to hold back.");
-                        (searched, held) = (split.Train.ToTable(ct: ct), split.Test);
-                    }
-                    folds = searched.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
+                    (searched, held, folds, noScore) = HoldBack(rows, learner, groups, options, foldSeed, ct);
                     foldGroups = groups;
                 }
                 else if (groups.Except(foldGroups).Any())
@@ -96,7 +89,10 @@ public static class Tuning
                         throw new InvalidOperationException(
                             $"A later try has a learner that groups its rows by {string.Join(", ", groups)}, but the folds were " +
                             "made for the first one, which does not. Set TuningOptions.SplitBy to SplitBy.Group of that column.");
-                    searched.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed); // only to check the groups
+                    // Only to check the groups: in the folds, and between the search rows and those held back.
+                    searched.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
+                    if (held is not null)
+                        rows.SplitFor(groups, options.HeldBack, options.SplitBy, foldSeed);
                 }
             }
             try
@@ -124,12 +120,28 @@ public static class Tuning
         IModel Train(IDataHandle on)
             => CrossFitting.SplitAlike(best.Learner!, options.SplitBy).Fit(new LearnerInput(on, Environment: environment), ct);
 
-        double heldScore = held is null ? double.NaN
-            : MetricHelpers.Measure(metrics, Train(searched).Transform.Apply(held), metricName);
+        double? heldScore = null;
+        if (held is not null)
+        {
+            try
+            {
+                double score = MetricHelpers.Measure(metrics, Train(searched).Transform.Apply(held), metricName);
+                if (double.IsFinite(score))
+                    heldScore = score;
+                else
+                    noScore = FormattableString.Invariant($"'{metricName}' is {score} on the {held.RowCount} rows held back.");
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // The held back rows may lack a class, for example. The search is still good.
+                noScore = $"The choice could not be measured on the rows held back: {error.Message}";
+            }
+        }
         var model = Train(rows).WithReference(rows, ct);
         return new TuningResult(model, best.Learner, best.Result, [.. tries.OrderBy(t => t.Loss).Select(t => t.Result)])
         {
-            HeldBackScore = heldScore
+            HeldBackScore = heldScore,
+            NoHeldBackScoreReason = noScore
         };
     }
 
@@ -143,6 +155,42 @@ public static class Tuning
         TuningOptions? options = null,
         CancellationToken ct = default)
         => Task.Run(() => FindBest(data, build, metrics, metricName, options, ct), ct);
+
+    /// <summary>
+    /// The rows to search and their folds, and the rows to hold back. Where the data is too small for that, all rows
+    /// are searched, and the reason says why.
+    /// </summary>
+    private static (Table Searched, TableView? Held, IReadOnlyList<(TableView Train, TableView Test)> Folds, string? Reason) HoldBack(
+        Table rows, ILearner learner, IReadOnlyList<string> groups, TuningOptions options, int seed, CancellationToken ct)
+    {
+        string reason;
+        if (options.HeldBack == 0)
+            reason = "TuningOptions.HeldBack is 0, so no row was held back.";
+        else
+        {
+            try
+            {
+                var (train, test) = rows.SplitFor(groups, options.HeldBack, options.SplitBy, seed);
+                var group = options.SplitBy is { Kind: SplitKind.Group } by ? by.Column : groups.FirstOrDefault();
+                if (test.RowCount < FewestHeldBack)
+                    reason = FormattableString.Invariant(
+                        $"Only {test.RowCount} of the {rows.RowCount} rows would be held back, and it takes {FewestHeldBack} to say how good a choice is.");
+                else if (group is not null && test.ReadValues(group).Distinct().Count() < 2)
+                    reason = $"The rows to hold back are of one group of '{group}' only, and one group does not say how good a choice is.";
+                else
+                {
+                    var searched = train.ToTable(ct: ct);
+                    return (searched, test, searched.FoldsFor(learner, options.Folds, options.SplitBy, seed), null);
+                }
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentOutOfRangeException)
+            {
+                // Too few rows, groups or times for both. What is wrong with all rows too is thrown below.
+                reason = $"No rows could be held back and the others still be split into {options.Folds} folds: {error.Message}";
+            }
+        }
+        return (rows, null, rows.FoldsFor(learner, options.Folds, options.SplitBy, seed), reason);
+    }
 
     /// <summary>One try while it is made and measured.</summary>
     private sealed class Attempt(int number, Trial trial)

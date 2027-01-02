@@ -67,9 +67,10 @@ public class GroupedTuningTests
         Assert.True(measured.Count >= 6);
         Assert.All(measured, s => Assert.Empty(s.Train.Intersect(s.Test)));
 
-        var folds = CrossValidator.Evaluate(data, result.Learner, Metrics, folds: 4, seed: 1).Folds;
+        var searched = data.Split(0.2, SplitBy.Group("Query"), seed: 1).Train; // the rest is held back
+        var folds = CrossValidator.Evaluate(searched, result.Learner, Metrics, folds: 4, seed: 1).Folds;
         Assert.Equal(result.BestOnSearchFolds.FoldScores, Scores(folds));
-        Assert.Equal(Scores(folds), Scores(CrossValidator.Evaluate(data, Ranker((int)result.BestOnSearchFolds.Settings["Leaves"]!), Metrics,
+        Assert.Equal(Scores(folds), Scores(CrossValidator.Evaluate(searched, Ranker((int)result.BestOnSearchFolds.Settings["Leaves"]!), Metrics,
             folds: 4, by: SplitBy.Group("Query"), seed: 1).Folds));
     }
 
@@ -85,7 +86,9 @@ public class GroupedTuningTests
         Assert.Equal(Scores(piped.Folds), Scores(bySearch.Folds));
 
         var result = Tuning.FindBest(data, _ => rename | Ranker(), Metrics, "NDCG@3", new() { MaxTrials = 1, Folds = 4, Seed = 1 });
-        Assert.Equal(Scores(piped.Folds), result.BestOnSearchFolds.FoldScores);
+        var searched = data.Split(0.2, SplitBy.Group("Search"), seed: 1).Train;
+        Assert.Equal(Scores(CrossValidator.Evaluate(searched, rename | Ranker(), Metrics, folds: 4, seed: 1).Folds), result.BestOnSearchFolds.FoldScores);
+        Assert.NotNull(result.HeldBackScore);
     }
 
     [Fact]

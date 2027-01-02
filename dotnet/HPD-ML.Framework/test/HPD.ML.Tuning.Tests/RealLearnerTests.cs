@@ -44,7 +44,8 @@ public class RealLearnerTests
         Assert.InRange(Rmse(result.Model, test), 0, Rmse(plain, test));
         // An ordinary model, and the score is that of an ordinary cross-validation.
         Assert.Equal(Rmse(result.Learner.Fit(train), test), Rmse(result.Model, test));
-        var folds = CrossValidator.Evaluate(train, result.Learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1).Folds;
+        var searched = train.Split(0.2, seed: 1).Train; // the rest is held back
+        var folds = CrossValidator.Evaluate(searched, result.Learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1).Folds;
         Assert.Equal(result.BestOnSearchFolds.FoldScores, folds.Select(f => Assert.Single(f.Metrics.ReadDoubles("RMSE"))));
 
         Assert.Equal(result.Trials.Select(t => (t.Number, t.Settings.ToString(), t.Score)), Search().Trials.Select(t => (t.Number, t.Settings.ToString(), t.Score)));
