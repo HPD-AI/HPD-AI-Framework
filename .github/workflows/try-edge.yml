@@ -6,7 +6,7 @@ on:
 jobs:
   edge:
     runs-on: windows-11-arm
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -19,40 +19,18 @@ jobs:
         shell: bash
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
+          cp ../../.github/try/TryEdgeTests.cs test/HPD-Agent.Harness.Browser.Tests/
           dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 -v q
-      - name: Where it ends
+      - name: What keeps it alive
         working-directory: dotnet/HPD-Agent.Framework
         shell: pwsh
         env:
-          HPD_TRY_EDGE: 1
           HPD_TEST_EDGE: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
         run: |
-          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\*\cdb.exe' -ErrorAction SilentlyContinue
-          "debuggers: $($cdb.FullName -join ', ')"
-          $cdb = ($cdb | Sort-Object { $_.FullName -notmatch 'arm64' } | Select-Object -First 1).FullName
-          $test = Start-Process dotnet -PassThru -NoNewWindow -RedirectStandardOutput test.txt -ArgumentList 'test','test/HPD-Agent.Harness.Browser.Tests','-f','net10.0','--no-build','--filter','FullyQualifiedName~TryEdgeTests','--logger','console;verbosity=detailed'
-          $edge = $null
-          for ($i = 0; $i -lt 300 -and -not $edge; $i++) { Start-Sleep -Milliseconds 200; $edge = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'remote-debugging-port' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1 }
-          "edge: $($edge.ProcessId)"
-          Start-Sleep 15
-          @'
-          .echo SECOND
-          .exr -1
-          .echo TYPE
-          r $t0 = @$exr_param3; r $t1 = @$t0 + dwo(@$exr_param2 + 0xc); r $t2 = @$t0 + dwo(@$t1 + 4); r $t3 = @$t0 + dwo(@$t2 + 4)
-          da @$t3+0x10
-          .echo WHAT
-          dps @$exr_param1 L8
-          da poi(@$exr_param1+8)
-          kn 20
-          .echo WORDS
-          dpa @sp L600
-          .echo WIDE
-          dpu @sp L600
-          .echo MODULE
-          lmvm msedge
-          q
-          '@ | Set-Content second.txt
-          Set-Content do.txt '.echo ATTACHED','sxi *','sxn eh','sxe -c "gn" -c2 "$$<second.txt" eh','g'
-          & $cdb -p $edge.ProcessId -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -cf do.txt -lines 2>&1 | Select-String -NotMatch 'ModLoad|natvis|^ *$' | Select-Object -Last 1600
-          $test.WaitForExit(60000) | Out-Null
+          $dll = Get-ChildItem 'C:\Program Files (x86)\Microsoft\Edge\Application\*\msedge.dll' | Select-Object -Last 1
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dll.FullName))
+          $names = [regex]::Matches($text, '(?<=\0)ms[A-Z][A-Za-z0-9]{4,80}(?=\0)') | ForEach-Object Value | Sort-Object -Unique
+          Set-Content "$env:RUNNER_TEMP\names.txt" $names
+          "$($names.Count) names"; $names | Where-Object { $_ -match 'SignIn|Oobe|OOBE|FirstRun|NewDevice' }
+          $env:HPD_TRY_EDGE = "$env:RUNNER_TEMP\names.txt"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --no-build --filter FullyQualifiedName~TryEdgeTests --logger 'console;verbosity=detailed'
