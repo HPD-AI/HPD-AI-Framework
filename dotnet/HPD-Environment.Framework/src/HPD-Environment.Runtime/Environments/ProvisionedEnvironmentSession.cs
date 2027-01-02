@@ -28,6 +28,9 @@ internal sealed class ProvisionedEnvironmentSession(
 
     /// <summary>What failed, by the rights of a sandbox or the kind and name of another part.</summary>
     private readonly ConcurrentDictionary<object, EnvironmentPartHealth> _failed = [];
+
+    /// <summary>The rights of sandboxes that were restarted and have no new one yet.</summary>
+    private readonly ConcurrentDictionary<Rights, byte> _restarted = [];
     private bool _closed;
 
     public string Id { get; } = Guid.NewGuid().ToString("N");
@@ -68,7 +71,7 @@ internal sealed class ProvisionedEnvironmentSession(
                     catch (AggregateException) { }
                 }
 
-                var ended = _failed.GetValueOrDefault(rights)?.Message;
+                var ended = _failed.GetValueOrDefault(rights)?.Message ?? (_restarted.ContainsKey(rights) ? "It was restarted." : null);
                 try { slot.Unit ??= await OpenUnitAsync(rights, sandbox, slot, cancellationToken).ConfigureAwait(false); }
                 catch (Exception error) when (ended is not null && !cancellationToken.IsCancellationRequested)
                 {
@@ -77,6 +80,7 @@ internal sealed class ProvisionedEnvironmentSession(
                         EnvironmentErrorCodes.Lost, $"Sandbox '{rights.Sandbox}' ended ({ended}), and no other could be started: {error.Message}", error);
                 }
                 _failed.TryRemove(rights, out _);
+                _restarted.TryRemove(rights, out _);
                 return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, environment.AllowsEscape, desktop, services);
             }
             finally
@@ -350,10 +354,18 @@ internal sealed class ProvisionedEnvironmentSession(
                     slots = _units.Where(unit => unit.Key.Sandbox == part.Name).ToArray();
                     companions = _companions.Where(companion => companion.Sandbox == part.Name).ToArray();
                     _companions.ExceptWith(companions);
-                    foreach (var (rights, _) in slots)
+                    foreach (var (rights, slot) in slots)
                     {
                         _units.Remove(rights);
-                        _failed.TryRemove(rights, out _);
+                        // Who worked in one that ended has lost it, also when somebody restarts it.
+                        if ((_failed.TryRemove(rights, out _) || slot.Unit is not null) && !delete)
+                            _restarted[rights] = 0;
+                    }
+
+                    if (delete)
+                    {
+                        foreach (var rights in _restarted.Keys.Where(rights => rights.Sandbox == part.Name))
+                            _restarted.TryRemove(rights, out _);
                     }
 
                     break;

@@ -55,6 +55,29 @@ public sealed class EnvironmentHealthTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestartedUnitThatCannotBeReplaced_IsLost_UntilItIs()
+    {
+        await using var session = await OpenAsync();
+        var settings = new AgentEnvironmentSettings();
+        _units.RefuseNew = true;
+        // Nobody had one yet, so nothing is lost.
+        Assert.NotEqual(EnvironmentErrorCodes.Lost, CodeOf(await Record.ExceptionAsync(async () => await session.ForAgentAsync(settings))));
+
+        _units.RefuseNew = false;
+        await session.ForAgentAsync(settings);
+        await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Sandbox, EnvironmentPartNames.Default));
+        _units.RefuseNew = true;
+        for (int attempt = 0; attempt < 2; attempt++)
+            Assert.Equal(EnvironmentErrorCodes.Lost, CodeOf(await Record.ExceptionAsync(async () => await session.ForAgentAsync(settings))));
+
+        _units.RefuseNew = false;
+        await session.ForAgentAsync(settings);
+        Assert.Equal(EnvironmentHealthState.Ready, session.Health.State);
+
+        static string? CodeOf(Exception? error) => (Assert.IsAssignableFrom<Exception>(error) as AgentEnvironmentException)?.Code;
+    }
+
+    [Fact]
     public async Task AProviderThatCannotBeAsked_LosesNothing()
     {
         await using var session = await OpenAsync();

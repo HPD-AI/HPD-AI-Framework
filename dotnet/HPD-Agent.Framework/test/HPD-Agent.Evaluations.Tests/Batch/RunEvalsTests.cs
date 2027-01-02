@@ -1438,6 +1438,40 @@ public sealed class RunEvalsTests
         report.Runs[0].Checks.Should().ContainSingle().Which.Status.Should().Be(CheckStatus.Measured);
     }
 
+    [Theory]
+    [InlineData(CheckStatus.Passed, false)]
+    [InlineData(CheckStatus.NotApplicable, true)]
+    public void Gate_AnyMetricOfAnEvaluator_IsAnAnswer(CheckStatus second, bool silent)
+    {
+        var from = new CheckSource(new MixedEvaluator("first", "second"), new object(), EvalPolicy.MustAlwaysPass);
+        var report = new EvaluationReport("x", [new CaseRun
+        {
+            CaseId = "one", Repeat = 1, Attempts = 1, Outcome = RunOutcome.Judged,
+            Checks = [from.Check("first", CheckStatus.NotApplicable, null, []), from.Check("second", second, null, [])],
+        }]);
+
+        report.FailureReasons.Should().HaveCount(silent ? 1 : 0);
+    }
+
+    private sealed class MixedEvaluator(params string[] names) : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => names;
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            new(new EvaluationResult(names.Select(static name => name == "ok" ? (EvaluationMetric)new BooleanMetric(name, true) : new NumericMetric(name, 1)).ToArray()));
+    }
+
+    [Theory]
+    [InlineData("seconds", "ok")]
+    [InlineData("ok", "seconds")]
+    public async Task Gate_AnEvaluatorThatMeasuresToo_JudgesInAnyOrder(string first, string second)
+    {
+        var report = await RunEvals.ExecuteAsync(await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new MixedEvaluator(first, second)]);
+
+        report.ThrowIfFailed();
+    }
+
     private sealed class ClaimOracle : TaskOracleEvaluator
     {
         protected override bool JudgesClaim => true;

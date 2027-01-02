@@ -173,7 +173,10 @@ public sealed class EvaluationReport
         .SelectMany(static run => Required(run).Where(static check => check.From is null || check.From.Main == check.CheckId).Select(check => (Run: run, Check: check)))
         .GroupBy(static entry => (entry.Check.CheckId, Origin: entry.Check.From?.Origin), SameOrigin)
         .Where(static check => check.All(static entry =>
-            entry.Run.Outcome is RunOutcome.Judged or RunOutcome.InfrastructureError && entry.Check.Status is CheckStatus.NotRun or CheckStatus.NotApplicable))
+            entry.Run.Outcome is RunOutcome.Judged or RunOutcome.InfrastructureError && entry.Run.Checks
+                // Any metric of its evaluator is an answer, whichever comes first.
+                .Where(other => ReferenceEquals(other, entry.Check) || entry.Check.From is { } from && ReferenceEquals(other.From?.Evaluator, from.Evaluator))
+                .All(static check => check.Status is CheckStatus.NotRun or CheckStatus.NotApplicable)))
         .Select(static check => check.Key.CheckId).Distinct().Select(static check => $"'{check}' judged no run");
 
     private static readonly IEqualityComparer<(string CheckId, object? Origin)> SameOrigin = EqualityComparer<(string CheckId, object? Origin)>.Create(
