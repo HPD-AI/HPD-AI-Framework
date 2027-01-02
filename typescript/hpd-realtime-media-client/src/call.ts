@@ -116,6 +116,8 @@ export class RealtimeCall {
   private screenStream: MediaStream | null = null;
   private sections: Partial<Record<MediaKind, Section>> = {};
   private pc: RTCPeerConnection | null = null;
+  /** The last connection the server answered, while one in its place is not answered yet: closing it says goodbye to the server. */
+  private leaving: RTCPeerConnection | null = null;
   private generation = 0;
   private id: string | null = null;
   private current: RealtimeCallState = 'new';
@@ -149,8 +151,8 @@ export class RealtimeCall {
   private closing: Promise<void> | null = null;
   private released = false;
   private readonly onPageHide = (): void => this.closeForPageHide();
-  private readonly onOnline = (): void => this.reconnection?.hint(true);
-  private readonly onResume = (): void => this.reconnection?.hint(true);
+  private readonly onOnline = (): void => this.reconnection?.hint(true, 'online');
+  private readonly onResume = (): void => this.reconnection?.hint(true, 'woke');
   private readonly onVisibility = (): void => (hidden() ? this.onHidden() : this.onVisible());
   private readonly onDeviceChange = (): void => void this.checkDevices();
   private readonly onPictureInPicture = (): void => this.updatePause();
@@ -422,7 +424,7 @@ export class RealtimeCall {
       const section = this.sections[kind];
       return section && !section.refused ? [{ kind, transceiver: section.transceiver }] : [];
     });
-    return this.statistics.read(this.generation, sections);
+    return this.statistics.read(this.generation, sections).then(read => ({ ...read, reconnects: this.reconnection?.record ?? [] }));
   }
 
   /**
@@ -483,6 +485,8 @@ export class RealtimeCall {
     }
     this.control?.close();
     this.forgetRequests();
+    this.leaving?.close();
+    this.leaving = null;
     this.pc?.close();
     for (const kind of Roles) {
       this.sources[kind].generation++;
@@ -940,7 +944,7 @@ export class RealtimeCall {
     this.updatePause();
     // A browser may have stopped the elements meanwhile; a refusal raises `blocked`.
     void this.playback.start();
-    this.reconnection?.hint(false);
+    this.reconnection?.hint(false, 'seen');
     void this.checkDevices();
     void this.renew(this.sources.audio);
     void this.renew(this.sources.video);
@@ -1297,6 +1301,8 @@ export class RealtimeCall {
     if (pc !== this.pc || this.closed) {
       return;
     }
+    this.leaving?.close();
+    this.leaving = null;
     for (const [section, direction] of offered) {
       section.offered = direction;
     }
@@ -1306,6 +1312,7 @@ export class RealtimeCall {
     }
     if (this.startingOver) {
       this.startingOver = false;
+      this.reconnection?.note('restarted');
       this.emit('restarted', { pcId: response.pc_id });
     }
     await this.candidates.answered();
@@ -1410,7 +1417,11 @@ export class RealtimeCall {
       this.apply(kind);
     }
 
-    previous?.close();
+    if (previous && !this.leaving && previous.remoteDescription) {
+      this.leaving = previous;
+    } else {
+      previous?.close();
+    }
     this.updateRemote();
   }
 

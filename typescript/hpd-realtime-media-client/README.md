@@ -181,9 +181,9 @@ server that can take nothing in an offer refuses it with its own reason, such as
 for a video-only page at a server without video.
 
 A dropped connection restarts ICE on the same call, with tries after 0.5, 1, 2 and then every 5 s for two
-minutes (`reconnect.limitMs`); then `state` is `failed`. Every signaling request for a call that exists
+minutes (`reconnect.limitMs`); then `state` is `failed`. Each wait is drawn at random from half to one and a half times that. Every signaling request for a call that exists
 has 5 s and is then aborted, except one that starts over (below), which has up to 15 s. When the browser says it is online, or the page wakes or becomes visible with
-a broken connection, the client waits 2 s for ICE and then tries at once. A server that answers a try with
+a broken connection, also one that `failed`, the client waits 2 to 2.5 s for ICE and then tries at once. A server that answers a try with
 a refusal ends the tries. `restart()` gives up a try under way and starts its own.
 
 If the server no longer has the call, the client starts over under the same id with the same sections and
@@ -194,7 +194,8 @@ not, since sharing needs a click: if either ended meanwhile, neither is sent.
 
 ## Statistics, DTMF, closing
 
-`stats()` returns `{ roundTripTime, audio, video, screen, screenAudio }`. `audio` and `screenAudio` have `receivedPackets`,
+`stats()` returns `{ roundTripTime, audio, video, screen, screenAudio, reconnects }`. `reconnects` says what happened when the
+connection dropped: each try, how it ended, and what the browser said of its network. `audio` and `screenAudio` have `receivedPackets`,
 `lostPackets`, `droppedPackets`, `sentPackets`, `jitter` and `codec`. `video` and `screen` each have
 `inbound` (frames, dropped frames, keyframes, freezes, size, frame rate, bitrate, codec) and
 `outbound`, with the captured `source` and an `encodings` list of one. Times are in seconds, counters

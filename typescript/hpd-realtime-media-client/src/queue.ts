@@ -1,7 +1,7 @@
 // Hand-written runtime: negotiations one after another, the time each request may take, and the tries after a drop. The
 // generator copies this file unchanged.
 import { RealtimeMediaError } from './http.js';
-import type { ReconnectPolicy } from './types.js';
+import type { ReconnectEvent, ReconnectPolicy } from './types.js';
 
 interface Waiting {
   iceRestart: boolean;
@@ -11,6 +11,11 @@ interface Waiting {
 }
 
 const ignore = (): void => undefined;
+
+/** The most of the record that is kept. */
+const RECORD_LENGTH = 60;
+/** How much later than its wait a first try may come after the browser says that it is online. */
+const HINT_SPREAD_MS = 500;
 
 /**
  * Runs one negotiation at a time. A request made while one runs joins the next, which offers the newest state; every
@@ -182,10 +187,18 @@ export interface Reconnecting {
   failed(): void;
 }
 
-/** The ICE restarts after a drop: until the connection is back, the server refuses, or the time is up. */
+/**
+ * The ICE restarts after a drop: until the connection is back, the server refuses, or the time is up. After that, only a
+ * sign that something changed (the browser is online, the page woke or is seen again) starts them anew.
+ *
+ * Each wait is drawn at random around its length: pages that lost the same server do not all come back at once.
+ */
 export class Reconnection {
-  /** The tries ended without success; nothing more is tried until the connection is back or the page restarts. */
+  /** The tries ended without success; nothing more is tried by itself. */
   over = false;
+  /** They ended because the server said no, which a better network does not change. */
+  private refused = false;
+  private readonly events: ReconnectEvent[] = [];
   private active = false;
   private running = false;
   private immediate = false;
@@ -215,8 +228,12 @@ export class Reconnection {
    * The browser says that it is online, or the page woke or was seen again. ICE gets a moment to recover by itself; then
    * a try follows at once. After `woke`, a try already under way was sent before and is given up.
    */
-  hint(woke: boolean): void {
-    if (this.over || !(this.active || this.call.broken())) {
+  hint(woke: boolean, what: ReconnectEvent['what']): void {
+    if (!(this.active || this.over || this.call.broken())) {
+      return;
+    }
+    this.note(what);
+    if (this.refused) {
       return;
     }
     this.woken ||= woke;
@@ -235,21 +252,50 @@ export class Reconnection {
         this.requests.giveUp(before);
       }
       if (!this.requests.restartedSince(before)) {
+        this.over = false;
         this.tryNow();
       }
-    }, HINT_WAIT_MS);
+    }, HINT_WAIT_MS + HINT_SPREAD_MS * Math.random());
   }
 
   /** The page restarts itself: what runs is given up for it. */
   overtake(): void {
-    this.over = false;
+    this.over = this.refused = false;
     this.requests.giveUp();
   }
 
   /** The connection is back. */
   recovered(): void {
+    if (this.active || this.over) {
+      this.note('connected');
+    }
     this.stop();
-    this.over = false;
+    this.over = this.refused = false;
+  }
+
+  /** What happened since the call began, the latest last. */
+  get record(): ReconnectEvent[] {
+    return this.events.map(event => ({ ...event }));
+  }
+
+  /** Writes an event down: no address, no id and nothing that is secret. */
+  note(what: ReconnectEvent['what'], error?: unknown, tookMs?: number): void {
+    const event: ReconnectEvent = {
+      at: Date.now(),
+      what,
+      online: globalThis.navigator?.onLine ?? true,
+      visible: globalThis.document?.visibilityState !== 'hidden',
+    };
+    if (error !== undefined) {
+      event.reason = error instanceof RealtimeMediaError ? error.reason : 'unexpected_response';
+    }
+    if (tookMs !== undefined) {
+      event.tookMs = tookMs;
+    }
+    this.events.push(event);
+    if (this.events.length > RECORD_LENGTH) {
+      this.events.shift();
+    }
   }
 
   stop(): void {
@@ -267,11 +313,12 @@ export class Reconnection {
     this.active = true;
     this.tries = 0;
     this.since = Date.now();
+    this.note('dropped');
     this.call.began();
   }
 
   private waitBefore(attempt: number): number {
-    return this.policy.delayMs * (attempt < 3 ? 2 ** attempt : 10);
+    return this.policy.delayMs * (attempt < 3 ? 2 ** attempt : 10) * (0.5 + Math.random());
   }
 
   private tryNow(): void {
@@ -312,10 +359,13 @@ export class Reconnection {
     try {
       await this.call.restart();
       answered = true;
+      this.note('answered', undefined, Date.now() - began);
     } catch (error) {
+      this.note(error instanceof GivenUp ? 'given_up' : 'failed', error instanceof GivenUp ? undefined : error, Date.now() - began);
       if (round === this.round && !(error instanceof GivenUp)) {
         this.call.report(error);
         if (isRefusal(error)) {
+          this.refused = true;
           this.giveUp();
         }
       }
@@ -345,6 +395,7 @@ export class Reconnection {
   private giveUp(): void {
     this.stop();
     this.over = true;
+    this.note('stopped');
     this.call.failed();
   }
 }
