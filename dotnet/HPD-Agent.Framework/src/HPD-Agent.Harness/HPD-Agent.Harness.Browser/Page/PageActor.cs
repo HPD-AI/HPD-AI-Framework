@@ -163,6 +163,9 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     /// Waits until what the step set off has come: another document that can be read, or a page that stands still. A page that never does is not waited for.
     /// </summary>
     /// <param name="answers">How long what the page asks its server for is waited for.</param>
+    /// <summary>While it is open, a person may be asked about what the page sends.</summary>
+    public SendingHold? Hold { get; init; }
+
     public async Task SettleAsync(PageMark mark, CancellationToken cancellationToken, TimeSpan? answers = null)
     {
         var (patience, began) = (answers ?? Answers, System.Environment.TickCount64);
@@ -171,6 +174,13 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         while (!Tab.Closed && !Tab.Dialog.IsCompletedSuccessfully)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (Hold is { Undecided: true })
+            {
+                // The person's time is not the page's: what comes of the step comes after the answer.
+                await Hold.SettledAsync(cancellationToken).ConfigureAwait(false);
+                mark = mark with { At = System.Environment.TickCount64 };
+                continue;
+            }
             if (m.Documents > mark.Documents)
             {
                 // Somewhere else: until it can be read, and then a little for what it does by itself.

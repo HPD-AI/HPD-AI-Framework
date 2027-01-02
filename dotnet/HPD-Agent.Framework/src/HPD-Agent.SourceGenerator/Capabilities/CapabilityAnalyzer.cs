@@ -965,6 +965,8 @@ internal static class CapabilityAnalyzer
                 method.GetLocation()))
             return null;
         var requiredPermissions = GetRequiredPermissions(attrs);
+        if (GetAskedPermissions(symbol.GetAttributes(), semanticModel.Compilation, diagnostics, method.GetLocation()) is not { } askedPermissions)
+            return null;
 
         // Extract Kind from [AIFunction(Kind = ...)]
         var kind = GetToolKind(attrs);
@@ -1004,6 +1006,7 @@ internal static class CapabilityAnalyzer
             RequiresPermission = requiresPermission,
             PermissionAuthority = permissionAuthority,
             PermissionPolicyDescriptorId = permissionPolicyDescriptorId,
+            AskedPermissions = askedPermissions,
             RequiredPermissions = requiredPermissions.ToList(),
             Kind = kind,
             InvocationModePolicy = invocationModePolicy,
@@ -1055,6 +1058,7 @@ internal static class CapabilityAnalyzer
         var permission = attributes.FirstOrDefault(IsFrameworkRequiresPermissionAttribute);
         var location = method.Locations.FirstOrDefault() ?? Location.None;
         if (!ValidatePermissionAttribute(permission, compilation, diagnostics, location)) return null;
+        if (GetAskedPermissions(attributes, compilation, diagnostics, location) is not { } askedPermissions) return null;
         var kind = EnumSetting("Kind", "Function");
         var functionCollapse = AnalyzeFunctionCollapse(
             method,
@@ -1093,6 +1097,7 @@ internal static class CapabilityAnalyzer
             RequiresPermission = permission is not null,
             PermissionAuthority = GetNamedString(permission, "PermissionAuthority"),
             PermissionPolicyDescriptorId = GetNamedTypeId(permission, "PermissionPolicy"),
+            AskedPermissions = askedPermissions,
             Kind = kind,
             InvocationModePolicy = EnumSetting("InvocationModePolicy", "SynchronousOnly"),
             InvocationModeHandling = EnumSetting("InvocationModeHandling", "Runtime"),
@@ -1385,6 +1390,33 @@ internal static class CapabilityAnalyzer
         return type.GetAttributes()
             .FirstOrDefault(attribute => attribute.AttributeClass?.Name == attributeName)
             ?.ConstructorArguments.FirstOrDefault().Value as string;
+    }
+
+    /// <summary>What the method asks for while it runs; null when a declaration is wrong.</summary>
+    private static List<(string Authority, string Policy)>? GetAskedPermissions(
+        IEnumerable<AttributeData> attributes, Compilation compilation, List<Diagnostic> diagnostics, Location location)
+    {
+        var asked = new List<(string, string)>();
+        var contract = compilation.GetTypeByMetadataName("HPD.Agent.Permissions.IPermissionPolicy");
+        foreach (var attribute in attributes.Where(static attribute => attribute.AttributeClass is
+            { Name: "AsksPermissionAttribute", ContainingAssembly.Name: "HPD-Agent" }))
+        {
+            var authority = attribute.ConstructorArguments.Length > 0 ? attribute.ConstructorArguments[0].Value as string : null;
+            var policy = attribute.ConstructorArguments.Length > 1 ? attribute.ConstructorArguments[1].Value as ITypeSymbol : null;
+            var wrong = authority is null || authority.Length == 0 || authority != authority.Trim() || authority.Any(char.IsControl) || Encoding.UTF8.GetByteCount(authority) > 512
+                    ? "permission authority must be canonical, non-empty, control-free, and at most 512 UTF-8 bytes"
+                : policy is null || contract is null || !policy.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate, contract))
+                    ? $"Policy type '{policy?.ToDisplayString()}' must implement HPD.Agent.Permissions.IPermissionPolicy"
+                : GetPermissionDefinitionId(policy, "Policy") is null ? $"Policy type '{policy.ToDisplayString()}' must declare its stable permission definition attribute" : null;
+            if (wrong is not null)
+            {
+                diagnostics.Add(Diagnostic.Create(PermissionDiagnostics.InvalidDeclaration, location, wrong));
+                return null;
+            }
+            // The nearest declaration counts, as of everything that is overridden.
+            if (!asked.Any(other => other.Item1 == authority)) asked.Add((authority!, GetPermissionDefinitionId(policy, "Policy")!));
+        }
+        return asked;
     }
 
     private static bool ValidatePermissionAttribute(

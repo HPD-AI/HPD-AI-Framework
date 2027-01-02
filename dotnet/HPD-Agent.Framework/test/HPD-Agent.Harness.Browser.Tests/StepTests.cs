@@ -14,7 +14,7 @@ public class StepTests
         ["x"] = 10, ["y"] = 20, ["at_x"] = 11, ["at_y"] = 21, ["to_x"] = 30, ["to_y"] = 40, ["dx"] = 0, ["dy"] = 300, ["width"] = 50, ["height"] = 40, ["n"] = 2,
         ["scale"] = 1, ["mobile"] = false, ["duration"] = 100, ["modifiers"] = 2, ["value"] = "ada", ["text"] = "a", ["character"] = "é", ["key"] = "a", ["code"] = "KeyA", ["vk"] = 65,
         ["location"] = 0, ["commands"] = new[] { "selectAll" }, ["files"] = new[] { "/work/a.txt" }, ["accept"] = true, ["function"] = "() => 1", ["world"] = 4, ["page_world"] = 5,
-        ["whole"] = true, ["folder"] = "/work", ["origin"] = "viewport", ["element"] = "E1", ["node"] = 7, ["object"] = "O1",
+        ["whole"] = true, ["folder"] = "/work", ["origin"] = "viewport", ["element"] = "E1", ["node"] = 7, ["object"] = "O1", ["request"] = "R1", ["collector"] = "K1", ["intercept"] = "I1",
     };
 
     private static Dictionary<string, object?> For(BrowserProtocol protocol, SendStep step)

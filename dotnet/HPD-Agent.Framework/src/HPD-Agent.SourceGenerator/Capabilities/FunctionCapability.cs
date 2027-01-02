@@ -71,7 +71,8 @@ internal class FunctionCapability : BaseCapability
     /// <summary>Stable descriptor ID of the function permission policy.</summary>
     public string? PermissionPolicyDescriptorId { get; set; }
 
-    /// <summary>Stable descriptor ID of the function permission interaction.</summary>
+    /// <summary>What the function asks for while it runs: the authority and the stable descriptor ID of the policy.</summary>
+    public List<(string Authority, string Policy)> AskedPermissions { get; set; } = new();
 
     /// <summary>
     /// The list of required permissions from [RequiresPermission(...)] attribute.
@@ -235,6 +236,8 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
         options.AppendLine($"                Description = {descriptionCode},");
         if (RequiresPermission)
             options.AppendLine($"                FunctionPermission = {CreatePermissionDeclaration(true, PermissionAuthority ?? GeneratedAuthority(FunctionName), PermissionPolicyDescriptorId, "FunctionAttribute")},");
+        if (AskedPermissions.Count > 0)
+            options.AppendLine($"                AskedPermissions = [{string.Join(", ", AskedPermissions.Select(asked => CreatePermissionDeclaration(true, asked.Authority, asked.Policy, "FunctionAttribute")))}],");
         options.AppendLine($"                InvocationModePolicy = global::HPD.Agent.AgentInvocationModePolicy.{InvocationModePolicy},");
         options.AppendLine($"                InvocationModeHandling = global::HPD.Agent.AgentInvocationModeHandling.{InvocationModeHandling},");
         options.AppendLine($"                Replay = global::ReplayPolicy.{Replay},");

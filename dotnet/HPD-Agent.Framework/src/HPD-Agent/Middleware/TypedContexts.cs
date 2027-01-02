@@ -462,6 +462,9 @@ public sealed class BeforeFunctionContext : HookContext
     /// <summary>Gets the canonical function and binding resolved before middleware.</summary>
     internal ResolvedFunction? ResolvedFunction { get; set; }
 
+    /// <summary>What decides when the function asks for permission while it runs.</summary>
+    internal PermissionDecider? Decider { get; set; }
+
     /// <summary>Gets the invocation-bound grant issued during permission admission.</summary>
     public FunctionPermissionGrant? PermissionGrant { get; internal set; }
     /// <summary>Gets whether the fully resolved builder/run/action/function policy requires permission.</summary>

@@ -10,6 +10,14 @@ internal static class PermissionDecisionIndex
     internal const int MaximumRuleBytes = 16 * 1024;
     internal static readonly string StateKey = typeof(PermissionDecisionStateData).FullName!;
 
+    internal static PermissionDecisionStateData ReadFrom(Middleware.HookContext context) =>
+        context.Analyze(static state => Available(state.MiddlewareState.GetState<PermissionDecisionStateData>(StateKey)));
+
+    internal static void WriteTo(Middleware.HookContext context, PermissionDecisionRecord record) => context.UpdateState(state => state with
+    {
+        MiddlewareState = state.MiddlewareState.SetState(StateKey, Apply(state.MiddlewareState.GetState<PermissionDecisionStateData>(StateKey), record))
+    });
+
     internal static PermissionDecisionStateData Available(PermissionDecisionStateData? state)
     {
         if (state is null || state.Decisions.IsDefault) return new();

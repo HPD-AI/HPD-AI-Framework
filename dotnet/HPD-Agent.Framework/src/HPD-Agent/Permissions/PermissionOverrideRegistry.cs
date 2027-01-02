@@ -15,6 +15,10 @@ internal static class PermissionOverrideRegistry
     internal static bool? Resolve(IEnumerable<PermissionOverride>? overrides, PermissionOverrideSelector call)
         => ResolveMatch(overrides, call)?.RequiresPermission;
 
+    /// <summary>Gets the policy that replaces the declared one, or null. The layer beneath is first in the list, and a later one cannot name a policy of its own.</summary>
+    internal static string? ResolvePolicy(IEnumerable<PermissionOverride>? overrides, PermissionOverrideSelector call)
+        => ResolveMatch(overrides?.Where(static value => value.PolicyDescriptorId is not null), call)?.PolicyDescriptorId;
+
     /// <summary>Throws when an override selects no function, action, or authority the agent declares.</summary>
     internal static void ValidateFunctions(
         IEnumerable<PermissionOverride>? overrides,
@@ -31,6 +35,7 @@ internal static class PermissionOverrideRegistry
         {
             var declaredSelectors = new List<PermissionOverrideSelector>
             { new(function.Name, null, function.PermissionDeclaration?.Authority ?? $"function/{Uri.EscapeDataString(function.Name)}") };
+            declaredSelectors.AddRange(function.HPDOptions.AskedPermissions.Select(asked => new PermissionOverrideSelector(function.Name, null, asked.Authority)));
             if (function.OperationContract is { } contract)
                 declaredSelectors.AddRange(contract.Actions.Select(pair => new PermissionOverrideSelector(function.Name, pair.Key, pair.Value.Permission.Authority)));
             return declaredSelectors;
@@ -61,5 +66,9 @@ public sealed record PermissionOverrideSelector(string? FunctionName = null, str
 }
 
 /// <summary>Pairs one typed override selector with its required/not-required decision.</summary>
+/// <param name="Selector">The function, action, or authority it is for.</param>
+/// <param name="RequiresPermission">Whether permission is required.</param>
+/// <param name="PolicyDescriptorId">The stable ID of the policy that decides in place of the declared one; null keeps the declared one. Only an agent's definition can name one.</param>
 [SettingsJson]
-public sealed record PermissionOverride(PermissionOverrideSelector Selector, bool RequiresPermission);
+public sealed record PermissionOverride(PermissionOverrideSelector Selector, bool RequiresPermission,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PolicyDescriptorId = null);

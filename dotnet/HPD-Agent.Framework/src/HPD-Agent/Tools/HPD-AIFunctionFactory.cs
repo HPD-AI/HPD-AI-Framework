@@ -170,7 +170,8 @@ public static class HPDAIFunctionFactory
                     JsonSchema,
                     options.OperationContract,
                     options.FunctionPermission,
-                    options.Replay);
+                    options.Replay,
+                    options.AskedPermissions);
             CanonicalInputContract = external ? null : options.VerifiedActionComposition?.InputContract ??
                 (JsonSchema.ValueKind == JsonValueKind.Undefined
                     ? null
@@ -224,6 +225,7 @@ public static class HPDAIFunctionFactory
                 ? null
                 : new Dictionary<string, string>(source.ParameterDescriptions, StringComparer.Ordinal),
             FunctionPermission = source.FunctionPermission,
+            AskedPermissions = [.. source.AskedPermissions],
             SerializerOptions = source.SerializerOptions,
             ResultType = source.ResultType,
             ContentProjectionPlan = source.ContentProjectionPlan,
@@ -508,7 +510,8 @@ public sealed record AIFunctionContractDescriptor
         JsonElement schema,
         AIFunctionOperationContract? operationContract = null,
         AIFunctionPermissionDeclaration? functionPermission = null,
-        ReplayPolicy functionReplay = ReplayPolicy.Never)
+        ReplayPolicy functionReplay = ReplayPolicy.Never,
+        IReadOnlyList<AIFunctionPermissionDeclaration>? asked = null)
     {
         var canonical = new StringBuilder(schema.GetRawText());
         if (operationContract is not null)
@@ -526,6 +529,7 @@ public sealed record AIFunctionContractDescriptor
         }
         canonical.Append("|replay:").Append((int)functionReplay);
         AppendPermission(canonical, functionPermission);
+        foreach (var permission in asked ?? []) AppendPermission(canonical.Append("|asks"), permission);
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())))
             .ToLowerInvariant();
         return new AIFunctionContractDescriptor
@@ -844,6 +848,8 @@ public class HPDAIFunctionFactoryOptions
     public Dictionary<string, string>? ParameterDescriptions { get; set; }
     /// <summary>Gets or sets the complete normalized function permission declaration.</summary>
     public AIFunctionPermissionDeclaration? FunctionPermission { get; set; }
+    /// <summary>Gets or sets what the function asks permission for while it runs (<see cref="AsksPermissionAttribute"/>).</summary>
+    public IReadOnlyList<AIFunctionPermissionDeclaration> AskedPermissions { get; set; } = [];
 
     public JsonSerializerOptions? SerializerOptions { get; set; }
     public Type? ResultType { get; set; }

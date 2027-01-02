@@ -124,7 +124,7 @@ public sealed class AgentTests(ITestOutputHelper output)
     }
 
     /// <summary>Makes its calls in order, opening the harness when it is closed, and ends.</summary>
-    private sealed class Script(params string[] calls) : IChatClient
+    internal sealed class Script(params string[] calls) : IChatClient
     {
         public List<string> Results { get; } = [];
         public Dictionary<int, Func<Task>> Before { get; } = [];

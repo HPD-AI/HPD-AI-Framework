@@ -57,7 +57,7 @@ jobs:
 
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: dotnet/HPD-Agent.Framework
@@ -94,7 +94,7 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 50 ] || { echo "::error::not the 50 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 60 ] || { echo "::error::not the 60 tests that run here"; exit 1; }
           exit "$exit_code"
 
   windows:
@@ -103,7 +103,7 @@ jobs:
       # The first has containers, in which the small headless browser and Firefox run, and the other only AppContainers.
       matrix: { machine: [windows-11-arm, windows-latest] }
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: dotnet/HPD-Agent.Framework
@@ -134,13 +134,13 @@ jobs:
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           # With containers Firefox starts, headless and with a window, in place of saying why it does not.
-          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 40 || echo 30)
+          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 45 || echo 35)
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = "$expected" ] || { echo "::error::not the $expected tests that run here"; exit 1; }
           exit "$exit_code"
 
   macos:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: dotnet/HPD-Agent.Framework
@@ -166,7 +166,7 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 45 ] || { echo "::error::not the 45 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 55 ] || { echo "::error::not the 55 tests that run here"; exit 1; }
           exit "$exit_code"
       # A browser has sockets in folders of its own. Nobody else's may get there.
       - name: The sandbox around it

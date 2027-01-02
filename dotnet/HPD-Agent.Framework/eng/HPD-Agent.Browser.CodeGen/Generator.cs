@@ -112,6 +112,7 @@ internal sealed class Generator(string schema, string computer)
     {
         var session = _v.Map("session")!;
         foreach (var n in new[] { "connect", "open_context", "close_context", "prepare_tab" }) yield return (n, session.Map(n)!);
+        foreach (var n in new[] { "follow", "read", "hold", "unhold", "let_go", "refuse" }) yield return (n + "_sending", session.Map("sending")!.Map(n)!);
         foreach (var n in new[] { "denied", "allowed" }) yield return ("downloads_" + n, session.Map("downloads")!.Map(n)!);
         yield return ("call_page", _v.Map("page_script")!.Map("call")!);
         yield return ("find_element", _v.Map("page_script")!.Map("element")!);

@@ -48,10 +48,23 @@ internal sealed class BrowserHub
         {
             if (hub._connected) return hub;
             await new BrowserSteps(hub).RunAsync(SessionWork.Connect, new(), cancellationToken).ConfigureAwait(false);
+            await hub.FollowAsync(cancellationToken).ConfigureAwait(false);
             hub._connected = true;
             return hub;
         }
         finally { hub._connecting.Release(); }
+    }
+
+    /// <summary>BiDi: what keeps the contents of requests until they are read. Null: they cannot be.</summary>
+    internal string? Collector { get; private set; }
+
+    private async Task FollowAsync(CancellationToken cancellationToken)
+    {
+        var values = new StepValues();
+        // Without it every request that stops is asked about, which is no reason to have no browser.
+        try { await new BrowserSteps(this).RunAsync(SessionWork.FollowSending, values, cancellationToken).ConfigureAwait(false); }
+        catch (BrowserException refused) when (Client.End is null) { Unheard["network.getData"] = refused.Message; return; }
+        if (values.Last.ValueKind == JsonValueKind.Object && values.Last.TryGetProperty("collector", out var collector)) Collector = collector.GetString();
     }
 
     /// <summary>A part of the browser with cookies, storage and tabs of its own, and no downloads.</summary>
@@ -158,6 +171,14 @@ internal sealed class BrowserHub
         foreach (var kind in BrowserEvents.Kinds(Client.Protocol, m.Method))
         {
             if (kind is BrowserEvent.DocumentChanged or BrowserEvent.TabClosed && Frame() is { } changed && _documents.TryRemove(changed, out var document)) document.TrySetResult();
+            if (SendingGate.Wants(kind, m.Params))
+            {
+                var tab = kind == BrowserEvent.TargetDetached ? _sessions.GetValueOrDefault(Text("sessionId")!)
+                    // What is of no frame, such as a worker that several tabs share, is still somebody's.
+                    : Whose() ?? (Text("userContext") is { } context && _conversations.TryGetValue(context, out var user) ? user.Tabs.FirstOrDefault() : null);
+                if (tab?.Conversation is { } sends) sends.Sending.Hear(kind, m, tab);
+                else if (kind == BrowserEvent.Held) SendingGate.LetGo(this, m);
+            }
             switch (kind)
             {
                 case BrowserEvent.TargetAttached:
@@ -269,8 +290,11 @@ internal sealed class BrowserHub
     {
         try
         {
+            // While a step is held this comes first, so that it is held before it runs.
+            var held = type is "page" or "iframe" ? _sessions.GetValueOrDefault(session)?.Conversation?.Sending.Hold?.ArmAsync(session) : null;
             // All at once: a tab that a page opened answers the first only when the last has let it go.
             await new AtOnce(this).RunAsync(SessionWork.PrepareTab, new() { ["session"] = session, ["type"] = type }, default).ConfigureAwait(false);
+            if (held is not null) await held.ConfigureAwait(false);
             tab?.Ready(null);
         }
         // A worker can end before it is let go. A tab says it to whoever wants to use it.
@@ -298,6 +322,9 @@ internal sealed class BrowserTab(string id, string? session)
     public string Name => $"t{Number}";
 
     internal int Number { get; set; }
+
+    /// <summary>Whose it is; null until it is known.</summary>
+    internal BrowserConversation? Conversation { get; set; }
 
     /// <summary>CDP: its frames that run in a process of their own, by session.</summary>
     public ConcurrentDictionary<string, string> Frames { get; } = new(StringComparer.Ordinal);
@@ -389,6 +416,9 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public string Id => id;
     public BrowserHub Hub => hub;
 
+    /// <summary>Asks a person before its pages send what they do not send by themselves.</summary>
+    public SendingGate Sending => field ?? Interlocked.CompareExchange(ref field, new(hub, this), null) ?? field;
+
     /// <summary>The next number for an element. Each is given once, whichever tab, frame or page it is of.</summary>
     public int NextRef { get; set; } = 1;
 
@@ -451,6 +481,7 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     {
         // It is told of by the event, and by whoever opened it.
         lock (_tabs) if (tab.Number == 0) tab.Number = ++_named;
+        tab.Conversation = this;
         _tabs[tab.Id] = tab;
     }
 
@@ -490,6 +521,8 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        // While its tabs are known: nothing goes out unasked because somebody stopped waiting.
+        if (Sending.Hold is { } hold) await hold.DisposeAsync().ConfigureAwait(false);
         hub.Forget(this);
         if (hub.Client.End is not null) return;       // it ended with everything in it
         try { await new BrowserSteps(hub).RunAsync(SessionWork.CloseContext, new() { ["context"] = id }, default).ConfigureAwait(false); }

@@ -59,6 +59,8 @@ public static class PermissionDomains
 {
     public const string ToolExecution = "ToolExecution";
     public const string SandboxCapability = "SandboxCapability";
+    /// <summary>Something a function that runs already is about to do.</summary>
+    public const string DuringCall = "DuringCall";
 }
 [JsonConverter(typeof(JsonStringEnumConverter<PersistenceUnavailableReason>))]
 public enum PersistenceUnavailableReason { NoStableAgentId, NoSessionStore, NoPolicyVersion, NoContractIdentity }
@@ -67,6 +69,11 @@ public enum PermissionGrantSource
     PolicyDecision, StoredDecision, HostAutoApprove, HostBypass, UserDecision,
     FrameworkDecision, Cancelled, TimedOut
 }
+/// <summary>What came of asking during a call.</summary>
+/// <param name="Allowed">Whether it may be done.</param>
+/// <param name="Source">Who decided.</param>
+/// <param name="Reason">Why not, or what the person wrote.</param>
+public sealed record PermissionReply(bool Allowed, PermissionGrantSource Source, string? Reason = null);
 /// <summary>Trusted construction-time authorization mode; never a run override.</summary>
 public enum AuthorizationMode { Enforce, Bypass }
 public enum PermissionBindingSource { Function, Action, Mcp, Builder, RunOverride }

@@ -16,6 +16,9 @@ internal sealed record ActOptions
     public string? Answer { get; init; }
     public Func<string, bool>? Stands { get; init; }
 
+    /// <summary>Asks before a page sends something because of a step. Null: nobody is asked.</summary>
+    public Func<BrowserSending, CancellationToken, Task<SendingAnswer>>? Ask { get; init; }
+
     /// <summary>What raw commands may touch.</summary>
     public Func<AccessClass, bool> Allowed { get; init; } = static c => c is AccessClass.Page or AccessClass.Capture;
 }
@@ -124,11 +127,58 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
             await Actor(tab).ToldAsync(said, cancellationToken).ConfigureAwait(false);
     }
 
-    private PageActor Actor(BrowserTab tab) => new(conversation.Hub, conversation, tab);
+    private PageActor Actor(BrowserTab tab) => new(conversation.Hub, conversation, tab) { Hold = _hold };
+
+    // What the step that runs is for, as a person is told it, and what stops what comes of it until they have answered.
+    private On? _on;
+    private SendingHold? _hold;
 
     // ------------------------------------------------------------------ one step
 
     private async Task<StepAnswer> OneAsync(BrowserStep step, CancellationToken cancellationToken)
+    {
+        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or AnswerDialogStep or RawStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
+        var name = BrowserToolHarness.NameOf(step);
+        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, _ => null };
+        try
+        {
+            var tab = conversation.TabNamed(step.Tab);
+            _hold = await conversation.Sending.HoldAsync(tab, (sending, token) => ask(BrowserSending.Of(sending, name, _on), token), cancellationToken).ConfigureAwait(false);
+        }
+        catch (BrowserException e) { return Answer(step, Effects.Refused) with { Error = e.Error }; }
+        var hold = _hold;
+        StepAnswer answer;
+        try
+        {
+            answer = await DoAsync(step, cancellationToken).ConfigureAwait(false);
+            await hold.SettledAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _hold = null;
+            await hold.DisposeAsync().ConfigureAwait(false);
+        }
+
+        // What was not sent counts for more than what else came of it.
+        foreach (var (sending, end, words, error) in hold.Asked)
+            if (end is not (SendingEnd.Sent or SendingEnd.Open))
+            {
+                var what = BrowserSending.Of(sending, name, null).Short;
+                return answer with
+                {
+                    Effect = Effects.Partial,
+                    Error = end switch
+                    {
+                        SendingEnd.Refused => new(Refusal.PolicyDenied.Token(), $"{what} was not sent: {(string.IsNullOrWhiteSpace(words) ? "the answer was no" : words)}", "Do not try to send it another way."),
+                        SendingEnd.GaveUp => new(Refusal.NoChange.Token(), $"{what} was allowed, but the page had given up by then, so it was not sent.", "Do the step again. It goes through without another question."),
+                        _ => new(Refusal.PolicyDenied.Token(), $"{what} was not sent: there was no answer{(error is null ? "" : $" ({error.Message})")}.", "Say that it waits for a person."),
+                    },
+                };
+            }
+        return answer;
+    }
+
+    private async Task<StepAnswer> DoAsync(BrowserStep step, CancellationToken cancellationToken)
     {
         PageActor? actor = null;
         try
@@ -304,6 +354,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
         if (await HeldAsync(actor, thing, cancellationToken).ConfigureAwait(false) is { Kind: "file" } file) throw new BrowserException(Refusal.ActionUnsupported, $"{file.Said} opens a window of the system, which nobody can use here.") { Hint = "Give it files with fill." };
         var (at, mark) = await actor.AimAsync(thing, strict, () => actor.MarkAsync(thing.Place, cancellationToken), cancellationToken).ConfigureAwait(false);
         var before = at.Thing!;
+        _on = before.On;
         await actor.ClickAsync(at, button, count, held, cancellationToken).ConfigureAwait(false);
         var came = await ComesAsync(actor, mark, thing, cancellationToken, look: before.Kind != "text").ConfigureAwait(false);
         var answer = new StepAnswer { On = before.On, Effect = Effects.Confirmed };
@@ -340,6 +391,8 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
             try
             {
                 thing = await actor.ResolveAsync(step.In is null || field.On.In is not null || field.On.Ref is not null ? field.On : field.On with { In = step.In }, field is CheckedField ? "tick" : "write", cancellationToken).ConfigureAwait(false);
+                _on = thing.On;
+                conversation.Sending.FilledIn(thing.Place.Frame ?? actor.Tab.Id);
                 answer = await FieldAsync(actor, thing, field, cancellationToken).ConfigureAwait(false);
             }
             catch (StepFailed e) { answer = e.Answer; }
@@ -615,8 +668,10 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
         var mark = await actor.MarkAsync(field?.Place, cancellationToken).ConfigureAwait(false);
         StepAnswer? written = null;
+        if (before is not null) _on = before.On;
         if (step.Text is { } text)
         {
+            conversation.Sending.FilledIn(field!.Place.Frame ?? actor.Tab.Id);
             if (before!.Line && text.AsSpan().ContainsAny('\n', '\r')) throw new BrowserException(Refusal.TextDropped, $"{before.Said} takes one line, and the text has several.") { Hint = "To send it, give keys enter." };
             var (strayed, last) = text.Length > 0 || step.Replace ? await actor.WriteAsync(field!.Place, field.Ref, text, cancellationToken).ConfigureAwait(false) : (null, null);
             var broken = actor.Interrupted;

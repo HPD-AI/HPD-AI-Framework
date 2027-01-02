@@ -38,9 +38,19 @@ internal static class PermissionBindingResolver
         var required = match?.RequiresPermission ?? declaration?.RequiresPermission == true;
         var source = fromRun ? PermissionBindingSource.RunOverride : match is not null
             ? PermissionBindingSource.Builder : invocation?.Action is null ? PermissionBindingSource.Function : PermissionBindingSource.Action;
-        return new(hpd, required ? new AIFunctionPermissionBinding(
-            declaration?.Authority ?? $"function/{Uri.EscapeDataString(hpd.Name)}",
-            declaration?.PolicyDescriptorId ?? PermissionMiddleware.DefaultPolicyId, source) : null);
+        return new(hpd, required ? new AIFunctionPermissionBinding(authority,
+            PermissionOverrideRegistry.ResolvePolicy(effective, selector) ?? declaration?.PolicyDescriptorId ?? PermissionMiddleware.DefaultPolicyId, source) : null);
+    }
+
+    /// <summary>What decides about something a running call asks for. Null when the agent needs no permission for it.</summary>
+    internal static AIFunctionPermissionBinding? ResolveAsked(HPDAIFunctionFactory.HPDAIFunction function, string authority, AgentRunConfig runConfig, AgentSecuritySettings? definitionSecurity)
+    {
+        var declaration = function.HPDOptions.AskedPermissions.FirstOrDefault(asked => asked.Authority == authority)
+            ?? throw new InvalidOperationException($"PermissionNotDeclared: '{function.Name}' asks for '{authority}' without [AsksPermission(\"{authority}\", ...)].");
+        var effective = RunSections.Security.Resolve(definitionSecurity, runConfig).PermissionOverrides;
+        var selector = new PermissionOverrideSelector(function.Name, null, authority);
+        return PermissionOverrideRegistry.Resolve(effective, selector) == false ? null
+            : new(authority, PermissionOverrideRegistry.ResolvePolicy(effective, selector) ?? declaration.PolicyDescriptorId ?? PermissionMiddleware.DefaultPolicyId, PermissionBindingSource.Function);
     }
 
     internal static AIFunctionPermissionDeclaration? ResolveDeclaration(AIFunction function, string? action)

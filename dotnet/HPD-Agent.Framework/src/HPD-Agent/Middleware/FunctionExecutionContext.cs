@@ -107,6 +107,10 @@ public sealed partial class FunctionExecutionContext : IConfigContext
     private readonly AgentEventComposition? _eventComposition;
     private readonly ExecutionSaidOutput? _saidOutput;
     private readonly ActiveRuntimeInput? _activeInput;
+    private readonly AIFunction _function;
+    // What the call was admitted with. An operation that outlives the call has none.
+    private readonly HookContext? _admission;
+    private readonly PermissionDecider? _decider;
 
     /// <summary>
     /// Creates the child context of one invocation. Construction is coordinator-only: this factory is the single
@@ -161,6 +165,9 @@ public sealed partial class FunctionExecutionContext : IConfigContext
             Invocation = request.Invocation
         };
         _stateSnapshot = request.State;
+        _function = request.Function;
+        _admission = hookContext;
+        _decider = (hookContext as BeforeFunctionContext)?.Decider;
         RunConfig = request.RunConfig;
         var owner = request.Function.AdditionalProperties?.TryGetValue(HPDCapabilityMetadata.AdditionalPropertiesKey, out var descriptor) == true &&
             descriptor is HPDCapabilityMetadata { OwnerHarnessIdentity: { Length: > 0 } harness } ? harness : null;
@@ -207,6 +214,8 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         InvocationMode = source.InvocationMode;
         Permission = source.Permission;
         _stateSnapshot = source._stateSnapshot;
+        _function = source._function;
+        _decider = source._decider;
         RunConfig = source.RunConfig;
         ComponentConfig = source.ComponentConfig;
         SubAgentRunConfigs = source.SubAgentRunConfigs;

@@ -21,6 +21,7 @@ public sealed partial class BrowserToolHarness
     // Synchronous only: the model could choose the background, but then the arguments of every call are wrapped, each click for the sake of a rare long wait.
     // Not repeated by the runtime: it could buy twice.
     [AIFunction(Name = "BrowserAct", InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly)]
+    [AsksPermission(BrowserSending.Authority, typeof(BrowserSendingPolicy))]
     [Description(
         "Uses web pages: steps run in order, and each is checked before (is it there, can it be used, is it still what you were shown) and after (did it do anything). " +
         "A step says what it is for with on: {\"ref\": \"b12\"}, or by words, e.g. {\"role\": \"button\", \"name\": \"Add to cart\", \"in\": {\"text\": \"Blue mug\"}}. " +
@@ -38,7 +39,12 @@ public sealed partial class BrowserToolHarness
         var (conversation, error) = await OpenAsync(context, cancellationToken).ConfigureAwait(false);
         if (conversation is null) return new() { Ok = false, Error = error, Steps = [.. steps.Select(static s => new StepAnswer { Step = NameOf(s), Effect = Effects.NotRun })] };
         return await conversation.Replies.OnceAsync(context.InvocationIdentity.InvocationId, steps.Count,
-            () => new BrowserActor(conversation, new() { PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true }).RunAsync(steps, cancellationToken)).ConfigureAwait(false);
+            () => new BrowserActor(conversation, new() { PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true,
+                Ask = async (sending, token) =>
+                {
+                    var reply = await context.AskPermissionAsync(BrowserSending.Authority, JsonSerializer.SerializeToElement(sending, BrowserJson.Default.BrowserSending), token).ConfigureAwait(false);
+                    return new(reply.Allowed, reply.Source == HPD.Agent.Permissions.PermissionGrantSource.Cancelled ? null : reply.Reason);
+                } }).RunAsync(steps, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>Looks at a page.</summary>
@@ -111,6 +117,7 @@ public sealed partial class BrowserToolHarness
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
 [JsonSerializable(typeof(BrowserRefState))]
+[JsonSerializable(typeof(BrowserSending))]
 internal sealed partial class BrowserJson : JsonSerializerContext;
 
 /// <summary>Registers how the harness's results are written, when the assembly loads.</summary>

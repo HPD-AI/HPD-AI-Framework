@@ -106,12 +106,42 @@ session:
         - { send: Page.setInterceptFileChooserDialog, if: tab_or_frame, params: { enabled: true } }
         - { send: Emulation.setFocusEmulationEnabled, if: tab, params: { enabled: true }, experimental: true }
         - { send: Target.setAutoAttach, if: tab_or_frame, params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, experimental: true }
-        - { send: Network.enable, params: { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }, experimental: true }
+        - { send: Network.enable, params: { maxTotalBufferSize: 1000000, maxResourceBufferSize: 65536, maxPostDataSize: 0 }, experimental: true }
         - { send: Runtime.runIfWaitingForDebugger }
-      note: "All of it is answered before anything else is sent to the tab: Chrome 159 crashed the page of one that was navigated while still held (tried). A frame of another site runs in another process and has a target of its own, told by target_attached. Workers are told the same way, and have no Page domain: they get the last step alone, or they never run. No filter: Chrome then holds them and tells nobody (tried). Focus emulation keeps a tab behind another one drawing."
+      note: "The buffers are for sending.read: without any Chrome forgets what was sent as a blob (tried). Sent in this order without waiting in between: a tab that a page opened with an address does not answer Page.enable and Network.enable before the last one (tried). All of it is answered before anything else is sent to the tab: Chrome 159 crashed the page of one that was navigated while still held (tried). A frame of another site runs in another process and has a target of its own, told by target_attached. Workers are told the same way, and have no Page domain: they get the last step alone, or they never run. No filter: Chrome then holds them and tells nobody (tried). Focus emulation keeps a tab behind another one drawing."
     bidi:
       steps: []
       note: "Subscriptions and frames cover it."
+  sending:   # a person is asked before the browser sends what the page did not send by itself
+    rules:
+      - "Everything stops while it is held, GET too: neither protocol can choose by the method. What needs no question is let go at once."
+      - "What is still stopped is refused before holding ends: Fetch.disable lets it go (tried), and Firefox would keep it stopped."
+      - "And before a tab is closed: Target.closeTarget lets go of what is stopped in it, each time (tried in headless Chrome). When the page closes itself, crashes or goes elsewhere, and when its context is closed, it does not."
+      - "A hold is for a tab, its frames, and the tabs opened meanwhile. On BiDi it is for the whole browser, because a tab that is opened sends before it can be named; what other conversations send is let go at once."
+    follow:   # once for each browser, so that what was sent can be read
+      cdp: { none: "request and held have it in request.postData and postDataEntries. Without the contents of files that are read from a disk, and without their size (tried)." }
+      bidi: { steps: [{ send: network.addDataCollector, params: { dataTypes: [request], maxEncodedDataSize: 1000000 } }] }
+    read:     # after request or held
+      cdp: { steps: [{ send: Network.getRequestPostData, params: { requestId: $request } }] }
+      bidi: { steps: [{ send: network.getData, params: { dataType: request, request: $request, collector: $collector, disown: true } }] }
+      note: "Also while it is stopped (tried). On CDP only for a request whose event has hasPostData and no postData, which is so for a blob, as many pages send their log. On BiDi forgotten with the answer. What was larger than the collector or the buffer of prepare_tab takes cannot be read."
+    hold:     # on CDP for the tab, each frame with a target of its own, and before prepare_tab for each that comes meanwhile
+      cdp:
+        steps: [{ send: Fetch.enable, params: { patterns: [{ urlPattern: "*", requestStage: Request }] } }]
+        note: "A worker has no Fetch of its own: what it sends is stopped in the tab or the frame it is from (tried)."
+      bidi: { steps: [{ send: network.addIntercept, params: { phases: [beforeRequestSent] } }] }
+    unhold:
+      cdp: { steps: [{ send: Fetch.disable }] }
+      bidi: { steps: [{ send: network.removeIntercept, params: { intercept: $intercept } }] }
+    let_go:
+      cdp: { steps: [{ send: Fetch.continueRequest, params: { requestId: $request } }] }
+      bidi: { steps: [{ send: network.continueRequest, params: { request: $request } }] }
+      note: "For one the page gave up meanwhile Chrome has told it with request_failed before, and answers with an error. Firefox answers with success, and tells it only then, within milliseconds (tried)."
+    refuse:
+      cdp:
+        steps: [{ send: Fetch.failRequest, params: { requestId: $request, errorReason: Aborted } }]
+        note: "Aborted leaves the page where it is when a form was sent. BlockedByClient puts an error page in its place."
+      bidi: { steps: [{ send: network.failRequest, params: { request: $request } }] }
 
 # ---------------------------------------------------------------------------
 # Our script in the page. It runs in a world of its own: it sees the page's elements, and the page's code sees nothing of it.
@@ -658,6 +688,11 @@ events:
       cdp: [{ event: Network.loadingFailed, fields: [requestId, errorText, canceled] }]
       bidi: [{ event: network.fetchError, fields: [context, request, errorText] }]
       note: "CDP needs Network.enable for these three, which prepare_tab sends, for workers too. The harness keeps the method, the address without its question part and the status, for look behind. What else a request has is of the class network."
+    held:
+      access: network
+      cdp: [{ event: Fetch.requestPaused, fields: [requestId, networkId, request, resourceType, frameId] }]
+      bidi: [{ event: network.beforeRequestSent, where: { isBlocked: true }, fields: [context, navigation, request, userContext] }]
+      note: "Stopped by the harness until it is let go or refused (session.sending). On CDP networkId is the requestId of request and request_failed."
 
 waits:   # every one has a deadline, and ends early for a dialog, a crash or the user's message
   loaded:   { events: [loaded], or: [place_changed, download_started, navigation_failed, navigation_aborted], timeout: load_ms, same: "The navigation this step started: loaderId on CDP, navigation on BiDi. A late event of the page before it does not count.", note: "Past the deadline the page is shown as it is, and that it is still loading. It is not an error." }
@@ -829,7 +864,7 @@ raw:
           Emulation.setVirtualTimePolicy, Emulation.setScriptExecutionDisabled, Emulation.setFocusEmulationEnabled, DOM.disable, Network.disable,
           Fetch.enable, Fetch.disable]
     bidi: [emulation.setScriptingEnabled, network.addIntercept]
-    note: "Fetch.enable and network.addIntercept stop requests, which wait for somebody to answer each; there is no event for that here yet."
+    note: "Fetch.enable and network.addIntercept stop requests, which wait for somebody to answer each. The harness does it itself, while a step runs (session.sending)."
   parameters:   # a value that makes a command more than its class
     - { command: Page.createIsolatedWorld, parameter: grantUniveralAccess, class: browser, why: "Switches off the wall between sites for that world. The misspelling is Chrome's." }
     - { command: Page.reload, parameter: scriptToEvaluateOnLoad, class: scripts, why: "It is code." }

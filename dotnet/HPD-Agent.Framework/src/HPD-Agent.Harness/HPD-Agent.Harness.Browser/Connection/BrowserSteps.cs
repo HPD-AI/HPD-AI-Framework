@@ -52,6 +52,7 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
             }
         }
 
+        if (step.Method is "Target.closeTarget" or "browsingContext.close" && conversation?.Sending.Hold is { } hold) await hold.LeaveAsync(Tab).ConfigureAwait(false);
         var changesTabs = step.Method is "browsingContext.create" or "browsingContext.close" or "browser.removeUserContext";
         if (changesTabs) await hub.TabChange.WaitAsync(cancellationToken).ConfigureAwait(false);
         // To be let in is still a part of its start, and on a busy machine takes as long.

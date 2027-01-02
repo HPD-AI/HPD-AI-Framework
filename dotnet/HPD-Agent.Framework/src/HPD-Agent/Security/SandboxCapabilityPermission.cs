@@ -34,35 +34,8 @@ internal static class SandboxCapabilityPermission
             FunctionName: context.FunctionName,
             Arguments: BuildArguments(capability, resource, publicArguments));
 
-        PermissionChoice selected;
-        string? feedback = null;
-        var source = PermissionGrantSource.UserDecision;
-        try
-        {
-            var response = await context.RequestAsync<PermissionRequestEvent, PermissionResponseEvent>(
-                request, cancellationToken, timeout: null).ConfigureAwait(false);
-            if (!string.Equals(response.RequestId, permissionId, StringComparison.Ordinal) ||
-                !string.Equals(response.SourceName, request.SourceName, StringComparison.Ordinal))
-                throw new InvalidOperationException(
-                    "PermissionResponseUnbound: sandbox response does not own this request.");
-            selected = choices.SingleOrDefault(choice =>
-                    string.Equals(choice.Id, response.ChoiceId, StringComparison.Ordinal))
-                ?? throw new InvalidOperationException(
-                    $"PermissionResponseUnbound: unknown sandbox choice '{response.ChoiceId}'.");
-            feedback = response.Feedback;
-        }
-        catch (TimeoutException)
-        {
-            selected = DenialChoice(choices);
-            source = PermissionGrantSource.TimedOut;
-            feedback = "Sandbox permission request timed out.";
-        }
-        catch (OperationCanceledException)
-        {
-            selected = DenialChoice(choices);
-            source = PermissionGrantSource.Cancelled;
-            feedback = "Sandbox permission request was cancelled.";
-        }
+        var (selected, source, feedback) = await PermissionDecider.AskAsync(request, () => context.RequestAsync<PermissionRequestEvent, PermissionResponseEvent>(
+            request, cancellationToken, timeout: null)).ConfigureAwait(false);
 
         var denialReason = selected.Kind == PermissionDecisionKind.Allow
             ? null
@@ -98,10 +71,6 @@ internal static class SandboxCapabilityPermission
         choices.Add(new("deny_once", "Deny", PermissionDecisionKind.Deny));
         return choices;
     }
-
-    private static PermissionChoice DenialChoice(IReadOnlyList<PermissionChoice> choices) =>
-        choices.FirstOrDefault(choice => choice.Id == "deny_once")
-        ?? choices.First(choice => choice.Kind == PermissionDecisionKind.Deny);
 
     private static string AuthorityFor(AgentCapabilityKind capability) => capability switch
     {

@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/HPD-Agent.Harness/HPD-Agent.Harness.Browser/HPD-Agent.Harness.Browser.csproj" />
+    <!-- As an application has it: it finds the policies that are written here. -->
+    <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj" />
     <ProjectReference Include="../../../HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/HPD-Environment.Containers.Docker.csproj" />
   </ItemGroup>

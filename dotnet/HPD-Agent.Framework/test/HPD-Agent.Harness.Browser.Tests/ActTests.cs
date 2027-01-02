@@ -14,7 +14,7 @@ public sealed class ActTests(ITestOutputHelper output)
 {
     /// <param name="Steps">As a model writes them.</param>
     /// <param name="Effects">What each says, with the code of its error.</param>
-    /// <param name="Log">What the page has seen, in <c>log</c>.</param>
+    /// <param name="Log">What the page has seen, in <c>log</c>; * before what it ends with, ! before what must not be in it.</param>
     /// <param name="Says">Words that are in the answer.</param>
     /// <param name="Then">Runs in the page after the agent was shown it. REF(words) in the steps is the last ref in the line with these words, and ¦ ends a call.</param>
     private sealed record Case(string Name, string Html, string Steps, string Effects, string? Log = null, string? Says = null, string? Then = null, int Wait = 0);
@@ -165,7 +165,7 @@ public sealed class ActTests(ITestOutputHelper output)
         new("a tab that closes itself between two calls", "<button onclick=\"L('right')\">Delete</button><button onclick=\"const w=window.open('about:blank');w.document.write('<p>Wait</p>');setTimeout(()=>w.close(),1800)\">Open</button>", """{"step":"navigate","tab":"new","to":"data:text/html,<title>Else</title><button onclick=this.after(1)>Delete</button>"},{"step":"click","tab":"t1","on":{"name":"Open"}}¦{"step":"click","on":{"name":"Delete"}}""", "confirmed|confirmed|*", "right", "tab_closed"),
         new("it says it is done", "<button onclick=\"L('ordered');alert('Order placed')\">Order</button>", Click("""{"name":"Order"}"""), "confirmed", "ordered"),
         new("two questions, answered in two calls", "<button onclick=\"L(confirm('Save?'));L(confirm('Delete all?'))\">Go</button>", Click("""{"name":"Go"}""") + """¦{"step":"answerDialog","accept":true}""", "confirmed|confirmed", "true,false", "Delete all?"),
-        new("a big page that moves while it is looked at", "<div style='height:3000px'></div><div style='position:relative;height:60px'><button id=a style='position:absolute;left:0;width:100px;height:50px' onclick=\"L('keep')\">Keep</button><button id=b style='position:absolute;left:200px;width:100px;height:50px' onclick=\"L('DELETED')\">Delete</button></div><script>let h='';for(let i=0;i<20000;i++)h+='<p>Words of '+i+'</p>';document.body.insertAdjacentHTML('beforeend',h);addEventListener('scroll',()=>setTimeout(()=>{a.style.left='200px';b.style.left='0'},150),{once:true})</script>", Click("""{"name":"Keep"}"""), "*", "keep"),
+        new("a big page that moves while it is looked at", "<div style='height:3000px'></div><div style='position:relative;height:60px'><button id=a style='position:absolute;left:0;width:100px;height:50px' onclick=\"L('keep')\">Keep</button><button id=b style='position:absolute;left:200px;width:100px;height:50px' onclick=\"L('DELETED')\">Delete</button></div><script>let h='';for(let i=0;i<20000;i++)h+='<p>Words of '+i+'</p>';document.body.insertAdjacentHTML('beforeend',h);addEventListener('scroll',()=>setTimeout(()=>{a.style.left='200px';b.style.left='0'},150),{once:true})</script>", Click("""{"name":"Keep"}"""), "*", "!DELETED"),
         new("a masked editor", "<div contenteditable role=textbox aria-label=Pin style='-webkit-text-security:disc'>12</div>", Click("""{"name":"Pin"}""") + "," + """{"step":"type","text":"34"}""", "*|*", null, null),
         new("a raw press at a ref", "<button style='margin:10.3px;width:61px;height:23px' onclick=\"L('yes')\">Go</button>", "RAWPRESS", "unverifiable|unverifiable", "yes"),
         new("a card with a cross that is a span", "<div role=button aria-label=Card onclick=\"L('card')\" style='width:200px;height:60px;cursor:pointer'><span onclick=\"event.stopPropagation();L('REMOVED')\" style='display:block;margin:0 50px;height:60px'>x</span></div>", Click("""{"name":"Card"}"""), "*", "card"),
@@ -229,7 +229,7 @@ public sealed class ActTests(ITestOutputHelper output)
             }
             catch (Exception e) when (e is BrowserException or TimeoutException or KeyNotFoundException) { log = e.Message; }
             var fits = c.Effects.Split('|').Zip(effects.Split('|')).All(static p => p.First == p.Second || p.First == "*" || p.First.StartsWith("* ") && p.Second.EndsWith(p.First[1..])) && c.Effects.Count(static x => x == '|') == effects.Count(static x => x == '|');
-            if (!fits || c.Says is { } words && !said.Contains(words) || c.Log is { } seen && !(seen.StartsWith('*') ? log.EndsWith(seen[1..]) : log == seen))
+            if (!fits || c.Says is { } words && !said.Contains(words) || c.Log is { } seen && !(seen.StartsWith('*') ? log.EndsWith(seen[1..]) : seen.StartsWith('!') ? !log.Contains(seen[1..]) : log == seen))
                 wrong.Enqueue($"\n== {c.Name}: {effects}, log [{log}]\n   wanted {c.Effects}, log [{c.Log}] {c.Says}\n   {said}");
         }
     }

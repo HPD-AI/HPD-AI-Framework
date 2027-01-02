@@ -228,6 +228,25 @@ public class ConnectionTests
         tab.Frames.Should().ContainKey("SF");
     }
 
+    /// <summary>As the real one does when the page opened it with an address: what asks the page is answered once it runs.</summary>
+    [Fact]
+    public async Task A_tab_that_answers_only_once_it_runs_is_let_run()
+    {
+        var late = new List<string>();
+        var browser = new FakeBrowser((self, m) =>
+        {
+            if (!m.TryGetProperty("sessionId", out var s) || !s.ValueEquals("SP")) return Chrome(self, m);
+            if (!m.GetProperty("method").ValueEquals("Runtime.runIfWaitingForDebugger")) { late.Add(m.GetProperty("id").ToString()); return null; }
+            foreach (var id in late) self.Say($$"""{"id":{{id}},"result":{} }""");
+            return "{}";
+        });
+        await using var conversation = await (await BrowserHub.ForAsync(browser)).OpenConversationAsync();
+        await conversation.OpenTabAsync();
+        Attach(browser, "P", "SP", "page", conversation.Id);
+        SpinWait.SpinUntil(() => conversation.Tabs.Count == 2, 5000);
+        (await conversation.Tab("P").IsReadyAsync(TimeSpan.FromSeconds(5), default)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_conversation_has_its_own_tabs_and_those_its_pages_open()
     {

@@ -38,11 +38,13 @@ public sealed partial record AgentSecuritySettings : ISettingsLayering<AgentSecu
     /// <param name="selector">The function, action, or authority the decision applies to.</param>
     /// <param name="requiresPermission">Whether calls matching the selector require permission.</param>
     /// <returns>The settings with the decision.</returns>
-    public AgentSecuritySettings WithPermission(PermissionOverrideSelector selector, bool requiresPermission)
+    public AgentSecuritySettings WithPermission(PermissionOverrideSelector selector, bool requiresPermission) => WithPermission(selector, requiresPermission, null);
+
+    internal AgentSecuritySettings WithPermission(PermissionOverrideSelector selector, bool requiresPermission, string? policy)
     {
         ArgumentNullException.ThrowIfNull(selector);
         selector.Validate();
-        return this with { PermissionOverrides = [.. PermissionOverrides.Where(value => value.Selector != selector), new PermissionOverride(selector, requiresPermission)] };
+        return this with { PermissionOverrides = [.. PermissionOverrides.Where(value => value.Selector != selector), new PermissionOverride(selector, requiresPermission, policy)] };
     }
 
     /// <summary>Removes the decision for one selector, restoring the declared requirement.</summary>
@@ -64,6 +66,10 @@ public sealed partial record AgentSecuritySettings : ISettingsLayering<AgentSecu
         if (!Settings.IsSet(this, "permissionOverrides")) return null;
         foreach (var decision in PermissionOverrides)
         {
+            // A policy of the run's own could allow what the agent's asks about.
+            if (decision.PolicyDescriptorId is not null && !lower.PermissionOverrides.Contains(decision))
+                throw Settings.Error("override_narrow_violation", path + ".permissionOverrides",
+                    $"{path}.permissionOverrides names a policy for '{decision.Selector.FunctionName ?? decision.Selector.Authority}'; only the agent's definition can.");
             if (decision.RequiresPermission || PermissionOverrideRegistry.Resolve(lower.PermissionOverrides, decision.Selector) is not true) continue;
             throw Settings.Error("override_narrow_violation", path + ".permissionOverrides",
                 $"{path}.permissionOverrides would switch off the permission check for '{decision.Selector.FunctionName ?? decision.Selector.Authority}', which a lower layer requires; a run cannot widen what the agent narrowed.");

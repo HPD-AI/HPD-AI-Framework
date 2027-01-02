@@ -538,6 +538,7 @@ internal sealed class FunctionExecutionCore
             throw new InvalidOperationException("PermissionMiddlewareMissing: governed call has no framework gate.");
         if (resolvedFunction is not null)
             beforeFunctionContext.ResolvedFunction = resolvedFunction;
+        beforeFunctionContext.Decider = permissionMiddleware?.Decider;
 
         return new FunctionExecutionPreparation(
             functionCall,

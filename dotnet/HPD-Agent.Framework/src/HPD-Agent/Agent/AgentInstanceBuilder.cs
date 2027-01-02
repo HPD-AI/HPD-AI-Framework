@@ -1245,6 +1245,7 @@ internal sealed partial class AgentInstanceBuilder
 
     private void ValidatePermissionEventAuthority(IEnumerable<AIFunction> functions)
     {
+        ValidatePermissionPolicies();
         var codec = _runtimeOptions.EventComposition?.Codec
             ?? throw new InvalidOperationException("Permission descriptor validation requires an event composition.");
         var validated = new HashSet<string>(StringComparer.Ordinal);
@@ -1254,6 +1255,7 @@ internal sealed partial class AgentInstanceBuilder
             var declarations = new List<(string Label, AIFunctionPermissionDeclaration Declaration)>();
             if (function.HPDOptions.FunctionPermission is { } functionPermission)
                 declarations.Add((function.Name, functionPermission));
+            declarations.AddRange(function.HPDOptions.AskedPermissions.Select(asked => ($"{function.Name} while it runs", asked)));
             if (function.HPDOptions.OperationContract is { } contract)
                 declarations.AddRange(contract.Actions.Select(action =>
                     ($"{function.Name}/{action.Key}", action.Value.Permission)));
@@ -1304,6 +1306,13 @@ internal sealed partial class AgentInstanceBuilder
 
             }
         }
+    }
+
+    private void ValidatePermissionPolicies()
+    {
+        foreach (var decision in _config.Security.PermissionOverrides)
+            if (decision.PolicyDescriptorId is { } policy && !_permissionDescriptorCatalog.TryGet(policy, out _))
+                throw new AgentRunConfigurationException("PermissionCatalogUnavailable", "security.permissionOverrides", $"Permission policy descriptor '{policy}' is not installed.");
     }
 
     private static bool IsMcpSource(PermissionDeclarationSource source) =>
@@ -1357,6 +1366,7 @@ internal sealed partial class AgentInstanceBuilder
             .OfType<HPDAIFunctionFactory.HPDAIFunction>()
             .Any(static function =>
                 function.HPDOptions.FunctionPermission?.RequiresPermission == true ||
+                function.HPDOptions.AskedPermissions.Count > 0 ||
                 function.HPDOptions.OperationContract?.Actions.Values.Any(
                     static action => action.Permission.RequiresPermission) == true);
         if (governed && !_middlewares.OfType<PermissionMiddleware>().Any())
