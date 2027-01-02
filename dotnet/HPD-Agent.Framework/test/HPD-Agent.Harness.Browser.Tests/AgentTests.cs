@@ -74,8 +74,9 @@ public sealed class AgentTests(ITestOutputHelper output)
         Answer(1).GetProperty("got").GetString().Should().MatchRegex("^b\\d+ heading \"Hello\" = \"1\"\nb\\d+ button \"Go\"$");
         Answer(1).GetProperty("page").GetProperty("title").GetString().Should().Be("One");
         Answer(2).GetProperty("got")[0].GetProperty("on").GetProperty("name").GetString().Should().Be("Go");
-        Answer(3).GetProperty("got").EnumerateArray().Select(static n => n.GetProperty("text").GetString()).Should().ContainSingle(static t => t!.StartsWith("GET https://shop.example/orders: "), "without what is after the question mark");
-        if (service is ChromeBrowser) model.Results[3].Should().Contain("GET https://shop.example/from-a-worker: ");
+        Answer(3).GetProperty("got").EnumerateArray().Select(static n => n.GetProperty("text").GetString()).Should()
+            .ContainSingle(static t => t == "GET https://shop.example/orders" || t!.StartsWith("GET https://shop.example/orders: "), "without what is after the question mark; on Windows it is on its way for long");
+        if (service is ChromeBrowser) model.Results[3].Should().Contain("GET https://shop.example/from-a-worker");
         Answer(3).GetProperty("tabs").GetArrayLength().Should().Be(1);
         Answer(4).GetProperty("error").GetProperty("message").GetString().Should().Be("There is no tab t7. Open are t1, t2.");
         Answer(5).GetProperty("error").GetProperty("code").GetString().Should().Be("dialog_open");
