@@ -14,6 +14,9 @@
 // microphone, which is the same microphone, so wear headphones. Hang up one tab and the bridge
 // hangs up the other call too. A third caller waits for the next caller.
 //
+// A tab that loses its network is waited for, up to about 90 s, and comes back into the same bridge.
+// Meanwhile the other caller stays connected and sees no picture. A reloaded tab is a new caller.
+//
 // The other page must ask for video. A server answers what a page offers and cannot add to it, so a
 // camera is seen on the other side only if that page asked to receive video. Here both pages do,
 // with `receiveVideo: true`. To a page that does not, no picture is passed or decoded.

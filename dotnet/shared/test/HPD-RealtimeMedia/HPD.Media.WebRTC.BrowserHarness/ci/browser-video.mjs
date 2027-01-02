@@ -1060,6 +1060,12 @@ async function outage(seconds, signaling, said, label) {
       last = now;
     }
     const second = await bytes();
+    // What the page's camera is sent as, and what holds it back.
+    const sent = async () => {
+      const o = outbound(await call.report(), 'video');
+      return { width: o.frameWidth, height: o.frameHeight, fps: o.framesPerSecond, targetKbps: round((o.targetBitrate ?? 0) / 1000, 0), limitedBy: o.qualityLimitationReason, resolutionChanges: o.qualityLimitationResolutionChanges, active: o.active };
+    };
+    const sentBefore = await sent();
     const baseline = { upKbps: rate(first, second, 'up'), downKbps: rate(first, second, 'down') };
     // The harness's call under this page's id.
     const statusOf = async (camera, windows) => (await fetch(`${base}/video/status?id=${call.pcId}&camera=${camera}&windows=${windows}`)).json().catch(() => null);
@@ -1123,6 +1129,7 @@ async function outage(seconds, signaling, said, label) {
       bar(`${label}: the camera is at its bitrate again, both ways`, '90 % of what it was, within 10 s more', { baseline, best, afterMs: atMs },
         atMs.up !== null && atMs.down !== null);
       note(`${label}: kbit/s up and down, each second`, { before, after });
+      note(`${label}: the camera as sent`, { before: sentBefore, after: await sent() });
     } else {
       bar(`${label}: a new call, media both ways, and the page is told`, times, measured, backMs !== null && backMs <= limit && !sameCall && restarted === 1);
     }

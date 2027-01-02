@@ -253,7 +253,8 @@ only if its page asked to receive video.
 ## A browser without a network
 
 A `WebRtcCall` whose browser stops answering is `Disconnected` after 8 s and waits for it
-`WebRtcCallOptions.ReconnectTimeout`, 30 s by default and at most, before it fails with `ice_failed`. Meanwhile it sends no
+`WebRtcCallOptions.ReconnectTimeout`, 30 s by default and at most. Then the connection is over, and the call waits
+`ReturnTimeout`, 60 s by default, for the page to return with a new one, before it fails with `ice_failed`. Meanwhile it sends no
 RTP (RTCP and ICE consent checks go on): playbacks of every audio wait and go on where they were, audio written live is
 dropped, pictures start again with a keyframe, and the circuit breaker and the bandwidth estimate do not count the gap. An
 ICE restart brings the same call back, over the old network or a new one; a newer restart replaces one that still runs.

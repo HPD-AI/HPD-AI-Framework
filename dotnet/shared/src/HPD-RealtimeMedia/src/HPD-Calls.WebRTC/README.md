@@ -53,8 +53,12 @@ screen sound section of its own offer to hear both sides. The server's answer ha
 
 ## A browser without a network
 
-A call whose peer stops answering is `Disconnected` after 8 s and fails with `IceFailed` after
-`WebRtcCallOptions.ReconnectTimeout` (30 s by default and at most, RFC 7675). While the path is silent it sends no RTP,
+A call whose peer stops answering is `Disconnected` after 8 s. After `WebRtcCallOptions.ReconnectTimeout` (30 s by default
+and at most, RFC 7675) its connection is over: nothing is sent to that address any more. The call waits on for
+`ReturnTimeout` (60 s by default; null for not at all) and fails with `IceFailed` if nobody returns. `ReturnAsync` answers
+an offer for a new connection and moves the call to it once it is connected; a fatal DTLS alert is waited out the same way.
+Consent is checked about every 3 s, and every 0.5 s while an answer is missing, so that a few lost packets do not stop the
+media. That is more often than the 4 s RFC 7675 section 5.1 allows. While the path is silent it sends no RTP,
 whatever its state, also while an ICE restart runs; RTCP and consent checks go on. Playbacks of every audio pause as on a
 held SIP call and go on where they were, audio written live is dropped and counted as suppressed, pictures start with a
 keyframe on return, the circuit breaker's clocks start over, and the bandwidth estimate returns to its value from before

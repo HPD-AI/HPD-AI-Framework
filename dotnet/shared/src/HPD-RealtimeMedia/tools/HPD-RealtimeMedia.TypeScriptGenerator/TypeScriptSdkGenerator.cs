@@ -477,7 +477,8 @@ public sealed class TypeScriptSdkGenerator
         The client proves that the call is its own with a token the server gave it, which it keeps in memory: a page that is
         reloaded gets a new call. After that time the server answers with a new call, and the client raises `restarted`: the
         first call ended, and its handler runs anew. To find the earlier conversation, send a key of your own with every
-        request (`headers`) and let the application look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
+        request (`headers`) and let the application look it up. What the page set on a sender of `peerConnection` (a bitrate
+        limit, `degradationPreference`) goes on with the new connection. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
         not, since sharing needs a click: if either ended meanwhile, neither is sent.
 
         ## Statistics, DTMF, closing

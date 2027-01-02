@@ -202,7 +202,8 @@ class FakeTransceiver {
         this.setting = true;
         try {
           if (this.hold) await new Promise(resolve => this.held.push(resolve));
-          this.parameters = { encodings: structuredClone(parameters.encodings) };
+          const { transactionId: _, ...rest } = structuredClone(parameters);
+          this.parameters = rest;
           this.applied.push(structuredClone(parameters.encodings[0]));
         } finally {
           this.setting = false;

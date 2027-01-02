@@ -788,6 +788,30 @@ test('a page whose connection is over returns to its call with the token, and he
   assert.deepEqual([method, body.pc_id, body.resume_token], ['DELETE', 'pc_1', 'token-1']);
 });
 
+test('what the page set on its senders goes on with the new connection, and what the server asked does not', async () => {
+  const state = tokens();
+  const call = await connect(state.server, { microphone: false, camera: true });
+  const seen = watch(call);
+  const cameraOf = one => one.getTransceivers().find(t => t.receiver.track.kind === 'video').sender;
+  const parameters = cameraOf(call.peerConnection).getParameters();
+  parameters.degradationPreference = 'maintain-resolution';
+  Object.assign(parameters.encodings[0], { maxBitrate: 900_000, scaleResolutionDownBy: 4, maxFramerate: 5, active: false });
+  await cameraOf(call.peerConnection).setParameters(parameters);
+  pc().setConnectionState('connected');
+  for (let i = 0; i < 2; i++) {
+    const before = pc();
+    before.setConnectionState('failed');
+    await pass(2000);
+    assert.notEqual(pc(), before);
+    const sender = cameraOf(pc());
+    assert.equal(sender.getParameters().degradationPreference, 'maintain-resolution');
+    assert.deepEqual(sender.getParameters().encodings, [{ priority: 'low', maxBitrate: 900_000, active: true }]);
+    pc().setConnectionState('connected');
+    await settle();
+  }
+  assert.deepEqual(seen.errors, []);
+});
+
 test('a call that is gone is replaced by a new one, with its id and token', async () => {
   const state = tokens('unknown_call');
   const call = await connect(state.server, { microphone: false });

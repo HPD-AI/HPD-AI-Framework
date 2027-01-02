@@ -67,6 +67,12 @@ const Encodings: Record<MediaKind, RTCRtpEncodingParameters> = {
   screenAudio: { priority: 'medium', maxBitrate: 128_000 },
 };
 
+/** What of a sender's parameters is the page's own; the rest is what the server asks for. */
+interface SenderSettings {
+  encoding: RTCRtpEncodingParameters;
+  degradationPreference?: RTCDegradationPreference;
+}
+
 /** The sections that send a picture, by the name requests use. */
 const RequestSources: Record<VideoRequestSource, MediaKind> = { camera: 'video', screen: 'screen' };
 
@@ -139,6 +145,8 @@ export class RealtimeCall {
   private readonly asked = new Map<MediaKind, VideoRequest>();
   /** The last thing this connection heard of each of the server's pictures: whether it is over, and its number. */
   private readonly pictures = new Map<MediaKind, { number: number; ended: boolean }>();
+  /** How the page set its senders (`peerConnection`), for the connection that takes the place of theirs. */
+  private readonly settings = new Map<MediaKind, SenderSettings>();
   private readonly applying = new Map<MediaKind, { queued: boolean; done: Promise<void>; failures: number }>();
   private requestTimer: ReturnType<typeof setInterval> | null = null;
   private readonly negotiations = new NegotiationQueue(iceRestart => this.runNegotiation(iceRestart));
@@ -1023,7 +1031,7 @@ export class RealtimeCall {
     const transceiver = this.pc!.addTransceiver(source.track ?? (isSound(kind) ? 'audio' : 'video'), {
       direction: this.directionOf(kind),
       streams: [stream],
-      sendEncodings: [{ ...Encodings[kind] }],
+      sendEncodings: [{ ...(this.settings.get(kind)?.encoding ?? Encodings[kind]) }],
     });
     transceiver.receiver.track.addEventListener('unmute', () => this.updateRemote());
     const section = (this.sections[kind] = { transceiver, offered: null, refused: false });
@@ -1131,6 +1139,39 @@ export class RealtimeCall {
         }
       }
     });
+  }
+
+  private keepSettings(): void {
+    for (const kind of Roles) {
+      const parameters = this.sections[kind]?.transceiver.sender.getParameters();
+      const encoding = parameters?.encodings?.[0];
+      if (!encoding) {
+        continue;
+      }
+      const { active: _active, scaleResolutionDownBy: _scale, maxFramerate: _rate, ...own } = encoding;
+      this.settings.set(kind, { encoding: own, degradationPreference: parameters!.degradationPreference });
+    }
+  }
+
+  /** What `sendEncodings` cannot say. Before the first picture leaves, so that it has the size the page wants. */
+  private async restoreSettings(): Promise<void> {
+    for (const [kind, settings] of this.settings) {
+      const sender = this.sections[kind]?.transceiver.sender;
+      if (!sender || !settings.degradationPreference) {
+        continue;
+      }
+      const parameters = sender.getParameters();
+      if (parameters.degradationPreference === settings.degradationPreference) {
+        continue;
+      }
+      parameters.degradationPreference = settings.degradationPreference;
+      try {
+        await sender.setParameters(parameters);
+      } catch (error) {
+        this.emitError(error);
+      }
+    }
+    this.settings.clear();
   }
 
   private forgetRequests(): void {
@@ -1314,6 +1355,10 @@ export class RealtimeCall {
     }
     this.leaving?.close();
     this.leaving = null;
+    await this.restoreSettings();
+    if (pc !== this.pc || this.closed) {
+      return;
+    }
     for (const [section, direction] of offered) {
       section.offered = direction;
     }
@@ -1396,6 +1441,10 @@ export class RealtimeCall {
     const pc = this.options.createPeerConnection?.(configuration) ?? new RTCPeerConnection(configuration);
     const previous = this.pc;
     const old = this.sections;
+    // One that was never answered may not have all of them yet.
+    if (previous?.remoteDescription) {
+      this.keepSettings();
+    }
     this.pc = pc;
     this.generation++;
     // A new call on the server asks anew; until it does, the page sends as it does by itself.
