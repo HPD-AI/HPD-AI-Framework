@@ -29,6 +29,12 @@ internal sealed record PassLimits
     /// quarter of the pool's budget. It never changes what is read.
     /// </summary>
     public long? CacheBytes { get; init; }
+
+    /// <summary>
+    /// The most bytes of rows that a classical learner holds in arrays; more are read again in every pass. Null holds
+    /// up to half of the pool's budget. It never changes what is learned.
+    /// </summary>
+    public long? HeldBytes { get; init; }
 }
 
 /// <summary>

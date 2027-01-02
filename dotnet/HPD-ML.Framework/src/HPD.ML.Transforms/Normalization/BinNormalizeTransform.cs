@@ -94,10 +94,12 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
+        using var room = new AllRows("Quantile binning (ILearner.BinNormalize)");
         List<float>[]? sorted = null;
         foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName, ct))
         {
             sorted ??= [.. values.Select(_ => new List<float>())];
+            room.Add(values.Length * 2L * sizeof(float)); // a list grows by doubling
             for (int i = 0; i < values.Length; i++)
                 if (!float.IsNaN(values[i])) sorted[i].Add(values[i]);
         }

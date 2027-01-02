@@ -80,19 +80,27 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
-        var rows = FeatureRows.Read(input.TrainData, _featureColumn, ct);
+        using var rows = TrainingRows<byte>.Read(
+            input.TrainData, _featureColumn, null, null,
+            (block, _) => FeatureRows.CheckFinite(block.Values, block.Width, block.First, _featureColumn), ct);
+        FeatureRows.CheckShape(rows.Count, rows.Width, _featureColumn);
         var trees = Grow(rows, ct);
         int rowsPerTree = Math.Min(_options.RowsPerTree, rows.Count);
         double threshold = _options.Threshold ?? 0.5;
         if (_options.ExpectedShare is { } share)
-            threshold = ThresholdFor(share, Scores(new(trees, rows.FeatureCount, rowsPerTree, threshold), rows, ct));
+        {
+            // The threshold is an exact quantile, which needs the score of every row.
+            using var room = new AllRows("An isolation forest with an ExpectedShare");
+            room.Add(rows.Count * (long)sizeof(float));
+            threshold = ThresholdFor(share, Scores(new(trees, rows.Width, rowsPerTree, threshold), rows, ct));
+        }
 
-        var parameters = new IsolationForestParameters(trees, rows.FeatureCount, rowsPerTree, threshold);
+        var parameters = new IsolationForestParameters(trees, rows.Width, rowsPerTree, threshold);
         _progress.OnCompleted();
         return new Model(new IsolationForestScoringTransform(parameters, _featureColumn), parameters, input.TrainData.Schema);
     }
 
-    private IsolationTree[] Grow(FeatureRows rows, CancellationToken ct)
+    private IsolationTree[] Grow(TrainingRows<byte> rows, CancellationToken ct)
     {
         // Drawn, not counted up from the seed: forests with the seeds 1 and 2 would share most of their trees.
         var random = SeededRandom.Create(_options.Seed);
@@ -101,27 +109,50 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
         for (int i = 0; i < seeds.Length; i++)
             seeds[i] = random.Next();
 
+        // Rows that are not held are gathered for all trees at once: the samples are small.
+        var source = rows.Features is { } held ? new FeatureRows(held) : null;
+        Random[]? drawing = null;
+        int[][]? samples = null;
+        if (source is null)
+        {
+            drawing = [.. seeds.Select(seed => new Random(seed))];
+            samples = [.. drawing.Select(r => IsolationTreeGrower.Sample(rows.Count, _options.RowsPerTree, r))];
+            int[] wanted = [.. samples.SelectMany(s => s).Distinct().Order()];
+            var placeOf = new Dictionary<int, int>(wanted.Length);
+            for (int i = 0; i < wanted.Length; i++)
+                placeOf[wanted[i]] = i;
+            foreach (var sample in samples)
+                for (int i = 0; i < sample.Length; i++)
+                    sample[i] = placeOf[sample[i]];
+            source = new(new FeatureMatrix(rows.Gather(wanted), wanted.Length, rows.Width));
+        }
+
         int step = (trees.Length + ProgressReports - 1) / ProgressReports;
         for (int from = 0; from < trees.Length; from += step)
         {
             int to = Math.Min(from + step, trees.Length);
             Parallel.For(from, to, new ParallelOptions { CancellationToken = ct },
-                i => trees[i] = IsolationTreeGrower.Grow(rows, _options.RowsPerTree, new Random(seeds[i])));
+                i => trees[i] = samples is null
+                    ? IsolationTreeGrower.Grow(source, _options.RowsPerTree, new Random(seeds[i]))
+                    : IsolationTreeGrower.Grow(source, samples[i], drawing![i]));
             _progress.OnNext(new ProgressEvent { Epoch = from / step, MetricValue = to, MetricName = "Trees" });
         }
         return trees;
     }
 
-    private static float[] Scores(IsolationForestParameters forest, FeatureRows rows, CancellationToken ct)
+    private static float[] Scores(IsolationForestParameters forest, TrainingRows<byte> rows, CancellationToken ct)
     {
         var scores = new float[rows.Count];
-        int blocks = (rows.Count - 1) / RowsInBlock + 1;
-        Parallel.For(0, blocks, new ParallelOptions { CancellationToken = ct }, block =>
+        foreach (var stretch in rows.InOrder())
         {
-            int to = (int)Math.Min(rows.Count, (block + 1L) * RowsInBlock);
-            for (int i = block * RowsInBlock; i < to; i++)
-                scores[i] = forest.Score(rows[i]);
-        });
+            int blocks = (stretch.Count - 1) / RowsInBlock + 1;
+            Parallel.For(0, blocks, new ParallelOptions { CancellationToken = ct }, block =>
+            {
+                int to = (int)Math.Min(stretch.Count, (block + 1L) * RowsInBlock);
+                for (int i = block * RowsInBlock; i < to; i++)
+                    scores[stretch.First + i] = forest.Score(stretch[i]);
+            });
+        }
         return scores;
     }
 

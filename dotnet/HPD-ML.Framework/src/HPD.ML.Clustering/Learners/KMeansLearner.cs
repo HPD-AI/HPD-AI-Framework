@@ -57,8 +57,10 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
 
         var rng = SeededRandom.Create(_options.Seed);
-        var data = input.TrainData.ReadFeatures(_featureColumn, ct: ct);
-        int n = data.Rows, dim = data.Width;
+        // For each row, its distance while the first centroids are chosen, and then its cluster.
+        using var data = TrainingRows<byte>.Read(
+            input.TrainData, _featureColumn, null, null, null, ct, bytesPerRow: 3 * sizeof(int));
+        int n = data.Count, dim = data.Width;
         int k = _options.NumberOfClusters;
 
         if (n < k)
@@ -78,30 +80,39 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
 
         for (int iter = 0; iter < _options.MaxIterations; iter++)
         {
-            // Assignment step
+            // Assignment step, which gathers what the update step needs
             float totalDist = 0;
             int changed = 0;
+            var sums = new float[k * dim];
+            var counts = new int[k];
 
-            for (int i = 0; i < n; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                int bestK = 0;
-                float bestDist = float.MaxValue;
-                var point = data[i];
-                for (int c = 0; c < k; c++)
+            foreach (var block in data.InOrder())
+                for (int r = 0; r < block.Count; r++)
                 {
-                    float dist = DistanceHelper.DistanceSquared(point, centroids, c * dim, dim);
-                    if (dist < bestDist)
+                    ct.ThrowIfCancellationRequested();
+                    int i = block.First + r;
+                    int bestK = 0;
+                    float bestDist = float.MaxValue;
+                    var point = block[r];
+                    for (int c = 0; c < k; c++)
                     {
-                        bestDist = dist;
-                        bestK = c;
+                        float dist = DistanceHelper.DistanceSquared(point, centroids, c * dim, dim);
+                        if (dist < bestDist)
+                        {
+                            bestDist = dist;
+                            bestK = c;
+                        }
                     }
-                }
 
-                if (assignments[i] != bestK) changed++;
-                assignments[i] = bestK;
-                totalDist += bestDist;
-            }
+                    if (assignments[i] != bestK) changed++;
+                    assignments[i] = bestK;
+                    totalDist += bestDist;
+
+                    counts[bestK]++;
+                    int offset = bestK * dim;
+                    for (int d = 0; d < dim; d++)
+                        sums[offset + d] += point[d];
+                }
 
             float avgDist = totalDist / n;
 
@@ -121,19 +132,6 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
             prevAvgDist = avgDist;
 
             // Update step
-            var sums = new float[k * dim];
-            var counts = new int[k];
-
-            for (int i = 0; i < n; i++)
-            {
-                int c = assignments[i];
-                counts[c]++;
-                int offset = c * dim;
-                var point = data[i];
-                for (int d = 0; d < dim; d++)
-                    sums[offset + d] += point[d];
-            }
-
             for (int c = 0; c < k; c++)
             {
                 if (counts[c] == 0) continue; // Keep previous centroid for empty clusters

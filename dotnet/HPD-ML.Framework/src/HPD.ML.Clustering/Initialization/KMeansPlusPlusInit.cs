@@ -9,13 +9,16 @@ using HPD.ML.Core;
 internal static class KMeansPlusPlusInit
 {
     internal static float[] Initialize(FeatureMatrix data, int k, Random rng, CancellationToken ct)
+        => Initialize(TrainingRows<byte>.Held(data, []), k, rng, ct);
+
+    internal static float[] Initialize(TrainingRows<byte> data, int k, Random rng, CancellationToken ct)
     {
-        int n = data.Rows, dim = data.Width;
+        int n = data.Count, dim = data.Width;
         var centroids = new float[k * dim];
 
         // Pick first centroid uniformly at random
         int firstIdx = rng.Next(n);
-        data[firstIdx].CopyTo(centroids);
+        data.Gather([firstIdx]).CopyTo(centroids, 0);
 
         // D² weighting for subsequent centroids
         var minDistSq = new float[n];
@@ -26,14 +29,16 @@ internal static class KMeansPlusPlusInit
             // Update min distances to the most recently added centroid
             int prevOffset = (c - 1) * dim;
             double totalWeight = 0;
-            for (int i = 0; i < n; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                float dist = DistanceHelper.DistanceSquared(data[i], centroids, prevOffset, dim);
-                if (dist < minDistSq[i])
-                    minDistSq[i] = dist;
-                totalWeight += minDistSq[i];
-            }
+            foreach (var block in data.InOrder())
+                for (int r = 0; r < block.Count; r++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int i = block.First + r;
+                    float dist = DistanceHelper.DistanceSquared(block[r], centroids, prevOffset, dim);
+                    if (dist < minDistSq[i])
+                        minDistSq[i] = dist;
+                    totalWeight += minDistSq[i];
+                }
 
             // Weighted random selection
             double target = rng.NextDouble() * totalWeight;
@@ -49,7 +54,7 @@ internal static class KMeansPlusPlusInit
                 }
             }
 
-            data[selected].CopyTo(centroids.AsSpan(c * dim));
+            data.Gather([selected]).CopyTo(centroids, c * dim);
         }
 
         return centroids;

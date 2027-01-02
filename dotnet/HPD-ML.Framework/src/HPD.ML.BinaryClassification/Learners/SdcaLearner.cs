@@ -1,5 +1,6 @@
 namespace HPD.ML.BinaryClassification;
 
+using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -49,14 +50,17 @@ public sealed class SdcaLearner : IFoldAware, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
+    // Optimized from the start: most programs train once, and the loop is inside a try.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Rows;
+        // A dual variable, a curvature and a place in the order for each row.
+        using var rows = TrainingDataLoader.Load(
+            input.TrainData, _featureColumn, _labelColumn, ct, bytesPerRow: 2 * sizeof(double) + sizeof(int));
+        int n = rows.Count, featureCount = rows.Width;
         double lambda = _options.L2Regularization;
         // The primal weights are α/(λn): without regularization there is no dual to ascend.
         if (!(lambda > 0))
@@ -71,8 +75,9 @@ public sealed class SdcaLearner : IFoldAware, IRequiresColumns
 
         // Curvature of the quadratic term in each coordinate: ‖(xᵢ, 1)‖² / (λn)
         var curvature = new double[n];
-        for (int i = 0; i < n; i++)
-            curvature[i] = scaling * (1.0 + LinearLoss.SquaredLength(features[i]));
+        foreach (var block in rows.InOrder())
+            for (int i = 0; i < block.Count; i++)
+                curvature[block.First + i] = scaling * (1.0 + LinearLoss.SquaredLength(block[i]));
 
         double Score(ReadOnlySpan<float> x)
         {
@@ -86,15 +91,13 @@ public sealed class SdcaLearner : IFoldAware, IRequiresColumns
 
         for (int epoch = 0; epoch < _options.NumberOfIterations; epoch++)
         {
-            // Shuffle sample order
-            var order = Enumerable.Range(0, n).ToArray();
-            rng.Shuffle(order);
-
-            foreach (int i in order)
+            foreach (var chunk in rows.Shuffled(rng))
+            for (int k = 0; k < chunk.Count; k++)
             {
                 ct.ThrowIfCancellationRequested();
-                var x = features[i];
-                double y = labels[i] ? 1.0 : -1.0;
+                int slot = chunk.Slots[k], i = chunk.Ordinals[k];
+                var x = chunk.Row(slot);
+                double y = chunk.Labels[slot] ? 1.0 : -1.0;
 
                 double newAlpha = MaximizeDual(y * Score(x), alpha[i], curvature[i]);
                 double step = (newAlpha - alpha[i]) * y * scaling;
@@ -109,13 +112,14 @@ public sealed class SdcaLearner : IFoldAware, IRequiresColumns
             // Duality gap P(w, b) - D(α). It bounds how far the objective is from its minimum.
             // Because (w, b) is derived from α, it splits into one non-negative term per row.
             double epochLoss = 0, gap = 0;
-            for (int i = 0; i < n; i++)
-            {
-                double margin = (labels[i] ? 1.0 : -1.0) * Score(features[i]);
-                double loss = LogLoss(margin);
-                epochLoss += loss;
-                gap += loss - Entropy(alpha[i]) + alpha[i] * margin;
-            }
+            foreach (var block in rows.InOrder())
+                for (int i = 0; i < block.Count; i++)
+                {
+                    double margin = (block.Label(i) ? 1.0 : -1.0) * Score(block[i]);
+                    double loss = LogLoss(margin);
+                    epochLoss += loss;
+                    gap += loss - Entropy(alpha[block.First + i]) + alpha[block.First + i] * margin;
+                }
 
             _progress.OnNext(new ProgressEvent
             {

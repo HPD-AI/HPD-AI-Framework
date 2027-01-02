@@ -11,6 +11,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.ML.Core.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.EndToEnd.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.TimeSeries" />
+    <InternalsVisibleTo Include="HPD.ML.BinaryClassification.Tests" />
+    <InternalsVisibleTo Include="HPD.ML.Regression.Tests" />
     <InternalsVisibleTo Include="HPD.ML.Transforms" />
     <InternalsVisibleTo Include="HPD.ML.Images" />
     <InternalsVisibleTo Include="HPD.ML.NeuralNetworks" />

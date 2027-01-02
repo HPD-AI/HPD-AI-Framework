@@ -47,9 +47,9 @@ public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
-        var series = SsaTrainer.MaterializeSeries(input.TrainData, _inputColumn, ct);
-        var ssaParams = SsaTrainer.Train(
-            series,
+        var ssaParams = SsaTrainer.Fit(
+            input.TrainData,
+            _inputColumn,
             _options.WindowSize,
             _options.SeriesLength,
             _options.Rank,

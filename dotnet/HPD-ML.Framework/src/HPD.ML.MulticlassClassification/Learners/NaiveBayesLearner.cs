@@ -52,7 +52,7 @@ public sealed class NaiveBayesLearner : IFoldAware, IRequiresColumns
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct);
+        using var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct);
         int features = rows.FeatureCount;
         var inClasses = Measure(rows, ct.ThrowIfCancellationRequested);
 
@@ -93,11 +93,11 @@ public sealed class NaiveBayesLearner : IFoldAware, IRequiresColumns
         int classes = rows.Seen.Length;
         var (blocks, size) = rows.InBlocks(checked(2 * classes * rows.FeatureCount));
         var parts = new Spread[blocks];
-        Parallelism.InBlocks(blocks, b =>
+        rows.Data.Blocks(size, parallel: true, (b, block) =>
         {
             checkCancelled();
             parts[b] = new Spread(classes, rows.FeatureCount);
-            parts[b].Add(rows, b * size, Math.Min(rows.Count, (b + 1) * size));
+            parts[b].Add(block);
         });
         for (int b = 1; b < blocks; b++)
             for (int c = 0; c < classes; c++)
@@ -117,14 +117,14 @@ public sealed class NaiveBayesLearner : IFoldAware, IRequiresColumns
 
         // Optimized from the start, because most programs train once.
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-        public void Add(ClassRows rows, int first, int end)
+        public void Add(RowBlock<int> rows)
         {
             var row = new double[features];
             var fours = MemoryMarshal.Cast<double, Vector256<double>>(row.AsSpan());
-            for (int i = first; i < end; i++)
+            for (int i = 0; i < rows.Count; i++)
             {
                 Features.Widen(rows[i], row);
-                int c = rows.ClassOf[i];
+                int c = rows.Label(i);
                 double share = 1.0 / ++Counts[c];
                 var means = Means.AsSpan(c * features, features);
                 var squares = Squares.AsSpan(c * features, features);

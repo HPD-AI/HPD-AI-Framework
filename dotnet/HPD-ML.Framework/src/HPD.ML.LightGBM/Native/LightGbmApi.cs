@@ -21,16 +21,42 @@ internal static partial class LightGbmApi
 
     // ── Dataset ──
 
-    [LibraryImport(LibName, EntryPoint = "LGBM_DatasetCreateFromMat")]
-    internal static partial int DatasetCreateFromMat(
-        nint data,            // float* row-major matrix
+    [LibraryImport(LibName, EntryPoint = "LGBM_GetSampleCount")]
+    internal static partial int GetSampleCount(
+        int numTotalRow,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string parameters,
+        out int sampleCount);
+
+    [LibraryImport(LibName, EntryPoint = "LGBM_SampleIndices")]
+    internal static unsafe partial int SampleIndices(
+        int numTotalRow,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string parameters,
+        int* indices,         // as many as GetSampleCount says
+        out int length);
+
+    [LibraryImport(LibName, EntryPoint = "LGBM_DatasetCreateFromSampledColumn")]
+    internal static unsafe partial int DatasetCreateFromSampledColumn(
+        nint* sampleData,     // for each column, its sampled values that are not 0
+        nint* sampleIndices,  // and their places in the sample
+        int nCol,
+        int* numPerColumn,
+        int numSampleRow,
+        int numLocalRow,
+        long numDistRow,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string parameters,
+        out nint handle);
+
+    [LibraryImport(LibName, EntryPoint = "LGBM_DatasetCreateByReference")]
+    internal static partial int DatasetCreateByReference(nint reference, long numTotalRow, out nint handle);
+
+    [LibraryImport(LibName, EntryPoint = "LGBM_DatasetPushRows")]
+    internal static unsafe partial int DatasetPushRows(
+        nint dataset,
+        float* data,          // float* row-major matrix
         int dataType,         // 0 = float32
         int nRow,
         int nCol,
-        int isRowMajor,       // 1 = row-major
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string parameters,
-        nint reference,       // nullptr for training set
-        out nint handle);
+        int startRow);
 
     [LibraryImport(LibName, EntryPoint = "LGBM_DatasetSetField")]
     internal static partial int DatasetSetField(

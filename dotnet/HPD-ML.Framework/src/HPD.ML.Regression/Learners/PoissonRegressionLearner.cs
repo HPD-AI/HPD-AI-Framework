@@ -59,23 +59,21 @@ public sealed class PoissonRegressionLearner : IFoldAware, IRequiresColumns
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Rows;
-        int d = featureCount;
-
         // Validate: Poisson requires non-negative labels
-        for (int i = 0; i < n; i++)
+        using var rows = RegressionDataLoader.Load(input.TrainData, _featureColumn, _labelColumn, ct, block =>
         {
-            if (labels[i] < 0)
-                throw new ArgumentException(
-                    $"Poisson regression requires non-negative labels. Found {labels[i]} at row {i}.");
-        }
+            for (int i = 0; i < block.Count; i++)
+                if (block.Label(i) < 0)
+                    throw new ArgumentException(
+                        $"Poisson regression requires non-negative labels. Found {block.Label(i)} at row {block.First + i}.");
+        });
+        int n = rows.Count;
+        int d = rows.Width;
 
-        var loss = new LinearLoss(features, (row, score) =>
+        var loss = LinearLoss.Of(rows, (label, score) =>
         {
             var rate = Math.Exp(Math.Clamp(score, -50.0, 50.0));
-            return (rate - labels[row] * score, rate - labels[row]);
+            return (rate - label * score, rate - label);
         }, ct);
 
         var optimizer = new LbfgsOptimizer(

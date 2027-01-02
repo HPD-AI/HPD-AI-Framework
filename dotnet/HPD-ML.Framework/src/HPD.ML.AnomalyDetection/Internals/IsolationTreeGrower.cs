@@ -10,8 +10,12 @@ internal static class IsolationTreeGrower
     /// height that a tree of so many rows has on average, because only shorter paths tell odd rows from others.
     /// </summary>
     public static IsolationTree Grow(FeatureRows source, int rowsPerTree, Random random)
+        => Grow(source, Sample(source.Count, rowsPerTree, random), random);
+
+    /// <param name="rows">The sample: which rows of the source, which it takes.</param>
+    /// <param name="random">Where drawing the sample left off.</param>
+    public static IsolationTree Grow(FeatureRows source, int[] rows, Random random)
     {
-        int[] rows = Sample(source.Count, rowsPerTree, random);
         int count = rows.Length;
         int highest = BitOperations.Log2((uint)Math.Max(count, 2) - 1) + 1;
 

@@ -41,9 +41,15 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
                 $"Column '{rows.ColumnName}' has {_n} rows of {_d} values. Where both are above {LargestMatrix}, PCA can only find a " +
                 $"given number of components: set {nameof(PcaOptions)}.{nameof(PcaOptions.Components)} to at most {LargestSearch}.");
 
-        return components is { } count && IsSearchFaster(_n, _d, count) ? Search(count)
-            : _n < _d ? FromRowProducts(components, share)
-            : FromCovariance(components, share);
+        if (components is { } count && IsSearchFaster(_n, _d, count))
+        {
+            rows.NeedAll();
+            return Search(count);
+        }
+        if (_n >= _d)
+            return FromCovariance(components, share);
+        rows.NeedAll();
+        return FromRowProducts(components, share);
     }
 
     /// <summary>
@@ -91,6 +97,18 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         // Narrow data: every part of the rows gets a matrix of its own. Wide data: these would not fit in memory, and one
         // matrix is large enough to keep all cores busy.
         int parts = _d > 512 ? 1 : (int)Math.Clamp(_n / 4096L, 1, 32);
+        var total = rows.IsHeld ? GatherHeld(parts) : GatherInOrder(parts);
+
+        total.Products.Mirror();
+        int kept = 0;
+        var (values, vectors) = total.Products.Eigen(all => kept = HowMany(all, components, share), _parallel);
+        return Result(total.Mean, vectors, values[..kept], values.Sum());
+    }
+
+    private int Start(int part, int parts) => (int)((long)_n * part / parts);
+
+    private Moments GatherHeld(int parts)
+    {
         var moments = new Moments[parts];
         bool isUsable = true;
         For(parts > 1, parts, _parallel, part =>
@@ -98,12 +116,12 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
             var some = new Moments(_d);
             var options = parts > 1 ? new ParallelOptions { MaxDegreeOfParallelism = 1 } : _parallel;
             var buffer = new double[RowsAtOnce * some.Products.Stride];
-            int end = (int)((long)_n * (part + 1) / parts);
-            for (int from = (int)((long)_n * part / parts); from < end && Volatile.Read(ref isUsable); from += RowsAtOnce)
+            int end = Start(part + 1, parts);
+            for (int from = Start(part, parts); from < end && Volatile.Read(ref isUsable); from += RowsAtOnce)
             {
                 if (ct.IsCancellationRequested)
                     return;
-                if (!Add(some, from, Math.Min(RowsAtOnce, end - from), buffer, options))
+                if (!Add(some, rows.Values, from, Math.Min(RowsAtOnce, end - from), buffer, options))
                     Volatile.Write(ref isUsable, false);
             }
             moments[part] = some;
@@ -115,22 +133,53 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         var total = moments[0];
         for (int i = 1; i < parts; i++)
         {
-            total.Products.Add(moments[i].Products);
-            total.Join(moments[i].Count, moments[i].Mean, _parallel);
+            Take(total, moments[i]);
             moments[i] = null!;
         }
+        return total;
+    }
 
-        total.Products.Mirror();
-        int kept = 0;
-        var (values, vectors) = total.Products.Eigen(all => kept = HowMany(all, components, share), _parallel);
-        return Result(total.Mean, vectors, values[..kept], values.Sum());
+    /// <summary>The same parts and chunks as for rows that are held, one after another, so with the same result.</summary>
+    private Moments GatherInOrder(int parts)
+    {
+        Moments? total = null;
+        var some = new Moments(_d);
+        var buffer = new double[RowsAtOnce * some.Products.Stride];
+        int part = 0;
+        foreach (var (values, first, count) in rows.Chunks(from =>
+        {
+            int end = 1;
+            while (Start(end, parts) <= from)
+                end++;
+            return Math.Min(RowsAtOnce, Start(end, parts) - from);
+        }))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Add(some, values, 0, count, buffer, _parallel))
+                throw rows.FindProblem(values, 0, count, first)!;
+            if (first + count < Start(part + 1, parts))
+                continue;
+            if (total is null)
+                total = some;
+            else
+                Take(total, some);
+            if (++part < parts)
+                some = new Moments(_d);
+        }
+        return total!;
+    }
+
+    private void Take(Moments total, Moments more)
+    {
+        total.Products.Add(more.Products);
+        total.Join(more.Count, more.Mean, _parallel);
     }
 
     /// <summary>False if a value cannot be used.</summary>
-    private bool Add(Moments moments, int from, int count, double[] buffer, ParallelOptions options)
+    private bool Add(Moments moments, float[] values, int from, int count, double[] buffer, ParallelOptions options)
     {
         var mean = new double[moments.Mean.Length];
-        if (!AddSums(from, count, mean))
+        if (!AddSums(values, from, count, mean))
             return false;
         for (int i = 0; i < _d; i++)
             mean[i] /= count;
@@ -141,7 +190,7 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
             int start = part * Strips.Depth;
             for (int r = start; r < Math.Min(count, start + Strips.Depth); r++)
             {
-                var row = rows[from + r];
+                var row = values.AsSpan((from + r) * _d, _d);
                 for (int i = 0; i < _d; i += Strips.Width)
                     Strips.Subtract(row[i..Math.Min(_d, i + Strips.Width)], mean.AsSpan(i),
                         buffer.AsSpan(start * stride + i * Strips.Depth + (r - start) * Strips.Width, Strips.Width));
@@ -152,16 +201,11 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         return true;
     }
 
-    /// <summary>Adds up rows. False if one is of another length, or has a value that is no finite number.</summary>
-    private bool AddSums(int from, int count, double[] sums)
+    /// <summary>Adds up rows. False if one has a value that is no finite number.</summary>
+    private bool AddSums(float[] values, int from, int count, double[] sums)
     {
         for (int r = from; r < from + count; r++)
-        {
-            var row = rows[r];
-            if (row.Length != _d)
-                return false;
-            Strips.Add(row, sums);
-        }
+            Strips.Add(values.AsSpan(r * _d, _d), sums);
         foreach (double sum in sums)
             if (!double.IsFinite(sum)) // finite floats never add up to infinity in a double
                 return false;
@@ -218,7 +262,7 @@ internal sealed class PcaSolver(FeatureRows rows, Action<ProgressEvent> report, 
         {
             int from = (int)((long)_n * part / parts), end = (int)((long)_n * (part + 1) / parts);
             sums[part] = new double[Strips.RoundUp(_d)];
-            if (!AddSums(from, end - from, sums[part]))
+            if (!AddSums(rows.Values, from, end - from, sums[part]))
                 Volatile.Write(ref isUsable, false);
         });
         if (!isUsable)

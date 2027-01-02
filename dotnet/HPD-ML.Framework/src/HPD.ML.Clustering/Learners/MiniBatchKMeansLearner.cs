@@ -20,6 +20,8 @@ public sealed record MiniBatchKMeansOptions
 /// </summary>
 public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
 {
+    private const long MostGathered = 64 << 20; // bytes
+
     private readonly string _featureColumn;
     private readonly MiniBatchKMeansOptions _options;
     private readonly ProgressSubject _progress = new();
@@ -48,8 +50,9 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
 
         var rng = SeededRandom.Create(_options.Seed);
-        var data = input.TrainData.ReadFeatures(_featureColumn, ct: ct);
-        int n = data.Rows, dim = data.Width;
+        using var data = TrainingRows<byte>.Read(
+            input.TrainData, _featureColumn, null, null, null, ct, bytesPerRow: 2 * sizeof(int));
+        int n = data.Count, dim = data.Width;
         int k = _options.NumberOfClusters;
         int batchSize = Math.Min(_options.BatchSize, n);
 
@@ -67,12 +70,22 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
         var centroidCounts = new long[k];
         float prevAvgDist = float.MaxValue;
 
+        // Rows that are not held are gathered for many mini-batches in one pass.
+        int together = data.Features is not null ? 1
+            : (int)Math.Clamp(MostGathered / Math.Max((long)batchSize * dim * sizeof(float), 1), 1, _options.MaxIterations);
+        float[] drawn = [];
+
         for (int iter = 0; iter < _options.MaxIterations; iter++)
         {
-            // Sample mini-batch
-            var batch = new int[batchSize];
-            for (int i = 0; i < batchSize; i++)
-                batch[i] = rng.Next(n);
+            // Sample mini-batches
+            if (iter % together == 0)
+            {
+                var places = new int[batchSize * Math.Min(together, _options.MaxIterations - iter)];
+                for (int i = 0; i < places.Length; i++)
+                    places[i] = rng.Next(n);
+                drawn = data.Gather(places);
+            }
+            var batch = drawn.AsMemory(iter % together * batchSize * dim, batchSize * dim);
 
             // Assign batch points
             var batchAssignments = new int[batchSize];
@@ -81,10 +94,9 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
             for (int b = 0; b < batchSize; b++)
             {
                 ct.ThrowIfCancellationRequested();
-                int idx = batch[b];
                 int bestK = 0;
                 float bestDist = float.MaxValue;
-                var point = data[idx];
+                var point = batch.Span.Slice(b * dim, dim);
                 for (int c = 0; c < k; c++)
                 {
                     float dist = DistanceHelper.DistanceSquared(point, centroids, c * dim, dim);
@@ -111,12 +123,11 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
             for (int b = 0; b < batchSize; b++)
             {
                 int c = batchAssignments[b];
-                int idx = batch[b];
                 centroidCounts[c]++;
 
                 float eta = 1.0f / centroidCounts[c];
                 int offset = c * dim;
-                var point = data[idx];
+                var point = batch.Span.Slice(b * dim, dim);
                 for (int d = 0; d < dim; d++)
                     centroids[offset + d] = (1 - eta) * centroids[offset + d] + eta * point[d];
             }

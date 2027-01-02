@@ -85,7 +85,9 @@ public sealed class PcaLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
         GetOutputSchema(input.TrainData.Schema); // fails if the column is absent or too short
 
-        var rows = FeatureRows.Read(input.TrainData, _columnName, ct);
+        using var training = TrainingRows<byte>.Read(
+            input.TrainData, _columnName, null, null, null, ct, MissingNumbers.NaN);
+        var rows = new FeatureRows(_columnName, training);
         if (rows.Count < 2)
             throw new InvalidOperationException(
                 $"PCA cannot learn from column '{_columnName}': the training data has {(rows.Count == 0 ? "no rows" : "one row")}, and at least 2 are needed.");

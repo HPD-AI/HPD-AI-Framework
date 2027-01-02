@@ -1,5 +1,6 @@
 namespace HPD.ML.Clustering;
 
+using System.Runtime.InteropServices;
 using HPD.ML.Core;
 
 /// <summary>
@@ -9,33 +10,40 @@ using HPD.ML.Core;
 internal static class KMeansParallelInit
 {
     internal static float[] Initialize(FeatureMatrix data, int k, Random rng, CancellationToken ct)
+        => Initialize(TrainingRows<byte>.Held(data, []), k, rng, ct);
+
+    internal static float[] Initialize(TrainingRows<byte> data, int k, Random rng, CancellationToken ct)
     {
-        int n = data.Rows, dim = data.Width;
+        int n = data.Count, dim = data.Width;
         int oversampleFactor = 2 * k;
         int rounds = Math.Max(5, (int)Math.Ceiling(Math.Log(n)));
 
         // Start with one random centroid
-        var candidates = new List<int>(); // rows of the data
-        int firstIdx = rng.Next(n);
-        candidates.Add(firstIdx);
+        var chosen = new List<float>(data.Gather([rng.Next(n)])); // the candidates, one after another
+        int candidates = 1, measured = 0;
 
         var minDistSq = new float[n];
         Array.Fill(minDistSq, float.MaxValue);
 
         for (int round = 0; round < rounds; round++)
         {
-            // Update min distances to ALL candidates (not just new ones)
-            for (int i = 0; i < n; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var point = data[i];
-                foreach (int candidate in candidates)
+            // Update min distances to the candidates that are new
+            var fresh = CollectionsMarshal.AsSpan(chosen)[(measured * dim)..].ToArray();
+            int added = candidates - measured;
+            measured = candidates;
+            foreach (var block in data.InOrder())
+                for (int r = 0; r < block.Count; r++)
                 {
-                    float dist = DistanceHelper.DistanceSquared(point, data[candidate], dim);
-                    if (dist < minDistSq[i])
-                        minDistSq[i] = dist;
+                    ct.ThrowIfCancellationRequested();
+                    int i = block.First + r;
+                    var point = block[r];
+                    for (int c = 0; c < added; c++)
+                    {
+                        float dist = DistanceHelper.DistanceSquared(point, fresh.AsSpan(c * dim, dim), dim);
+                        if (dist < minDistSq[i])
+                            minDistSq[i] = dist;
+                    }
                 }
-            }
 
             double totalDist = 0;
             for (int i = 0; i < n; i++)
@@ -44,28 +52,27 @@ internal static class KMeansParallelInit
             if (totalDist < 1e-10) break;
 
             // Sample O(K) new candidates with probability proportional to D²
-            int prevCount = candidates.Count;
+            var sampled = new List<int>();
             for (int i = 0; i < n; i++)
             {
                 double prob = oversampleFactor * minDistSq[i] / totalDist;
                 if (rng.NextDouble() < prob)
-                    candidates.Add(i);
+                    sampled.Add(i);
             }
 
             // If no new candidates were added, stop early
-            if (candidates.Count == prevCount) break;
+            if (sampled.Count == 0) break;
+            chosen.AddRange(data.Gather(CollectionsMarshal.AsSpan(sampled)));
+            candidates += sampled.Count;
         }
 
         // Reduce candidates to K centroids via K-Means++
-        if (candidates.Count <= k)
+        while (candidates < k)
         {
-            while (candidates.Count < k)
-                candidates.Add(rng.Next(n));
+            chosen.AddRange(data.Gather([rng.Next(n)]));
+            candidates++;
         }
 
-        var chosen = new float[checked(candidates.Count * dim)];
-        for (int c = 0; c < candidates.Count; c++)
-            data[candidates[c]].CopyTo(chosen.AsSpan(c * dim));
-        return KMeansPlusPlusInit.Initialize(new FeatureMatrix(chosen, candidates.Count, dim), k, rng, ct);
+        return KMeansPlusPlusInit.Initialize(new FeatureMatrix([.. chosen], candidates, dim), k, rng, ct);
     }
 }

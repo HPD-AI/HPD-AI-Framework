@@ -74,9 +74,19 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
     /// </summary>
     public static CalibratorTransform Fit(IDataHandle scoredData, string labelColumn = "Label")
     {
-        var table = scoredData.ToTable(new() { Columns = [.. new[] { "Score", labelColumn }.Distinct()] });
-        double[] scores = Array.ConvertAll(table.ReadSingles("Score"), score => (double)score);
-        var labels = table.ReadYesNo(labelColumn);
+        // Every step of Newton's method visits all scores again, which costs far more to compute than to keep.
+        using var room = new AllRows("Calibration");
+        var scoreList = new List<double>();
+        var labelList = new List<bool>();
+        foreach (var batch in scoredData.Batches(new() { Columns = [.. new[] { "Score", labelColumn }.Distinct()] }, default))
+            using (batch)
+            {
+                room.Add(batch.Rows * 2L * (sizeof(double) + sizeof(bool)));
+                scoreList.AddRange(Array.ConvertAll(batch.ReadSingles("Score"), score => (double)score));
+                labelList.AddRange(batch.ReadYesNo(labelColumn));
+            }
+        double[] scores = [.. scoreList];
+        bool[] labels = [.. labelList];
 
         int n = scores.Length;
         if (n == 0)

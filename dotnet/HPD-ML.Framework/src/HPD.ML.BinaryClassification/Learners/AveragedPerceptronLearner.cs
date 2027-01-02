@@ -1,5 +1,6 @@
 namespace HPD.ML.BinaryClassification;
 
+using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -46,14 +47,15 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IFoldAware,
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
+    // Optimized from the start: most programs train once, and the loop is inside a try.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
         var initial = InitialLinearModel.Get<LinearScoringTransform>(input, this, "a linear classifier");
-        var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
+        using var rows = TrainingDataLoader.Load(input.TrainData, _featureColumn, _labelColumn, ct);
+        int n = rows.Count, featureCount = rows.Width;
         InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
-        int n = features.Rows;
 
         // Initialize from InitialModel if provided (online learning)
         double[] w, avgW;
@@ -81,12 +83,13 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IFoldAware,
         {
             int errors = 0;
 
-            for (int i = 0; i < n; i++)
+            foreach (var block in rows.InOrder())
+            for (int i = 0; i < block.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 t++;
-                var x = features[i];
-                double y = labels[i] ? 1.0 : -1.0;
+                var x = block[i];
+                double y = block.Label(i) ? 1.0 : -1.0;
 
                 // Predict
                 double wx = bias;

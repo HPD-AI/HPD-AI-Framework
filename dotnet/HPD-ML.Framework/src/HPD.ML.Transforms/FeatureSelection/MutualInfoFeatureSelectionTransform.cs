@@ -84,9 +84,20 @@ public sealed class MutualInfoFeatureSelectionLearner : IFoldAware, IRequiresCol
         input.RefuseInitialModel(this);
 
         // Collect all feature + label values
-        var table = input.TrainData.ToTable(new() { Columns = [.. _featureColumns.Append(_labelColumn).Distinct()] }, ct);
-        var featureValues = _featureColumns.ToDictionary(c => c, c => table.ReadSingles(c, MissingNumbers.NaN, ct));
-        var labelValues = table.ReadSingles(_labelColumn, MissingNumbers.NaN, ct);
+        // The quantiles that the values are sorted into need every value.
+        using var room = new AllRows("Feature selection by mutual information");
+        string[] columns = [.. _featureColumns.Append(_labelColumn).Distinct()];
+        var parts = columns.ToDictionary(c => c, _ => new List<float>());
+        foreach (var batch in input.TrainData.Batches(new() { Columns = columns }, ct))
+            using (batch)
+                foreach (string column in columns)
+                {
+                    // The values, a sorted copy, and the bins.
+                    room.Add(batch.Rows * 5L * sizeof(float));
+                    parts[column].AddRange(batch.ReadSingles(column, MissingNumbers.NaN));
+                }
+        var featureValues = _featureColumns.ToDictionary(c => c, c => parts[c].ToArray());
+        var labelValues = parts[_labelColumn].ToArray();
 
         int n = labelValues.Length;
         if (n == 0)

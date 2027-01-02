@@ -8,9 +8,11 @@ using HPD.ML.Core;
 internal static class RandomInit
 {
     internal static float[] Initialize(FeatureMatrix data, int k, Random rng)
+        => Initialize(TrainingRows<byte>.Held(data, []), k, rng);
+
+    internal static float[] Initialize(TrainingRows<byte> data, int k, Random rng)
     {
-        int n = data.Rows, dim = data.Width;
-        var centroids = new float[k * dim];
+        int n = data.Count;
 
         // Fisher-Yates partial shuffle to select K distinct indices
         var indices = new int[n];
@@ -21,9 +23,10 @@ internal static class RandomInit
         {
             int j = rng.Next(i, n);
             (indices[i], indices[j]) = (indices[j], indices[i]);
-            data[indices[i]].CopyTo(centroids.AsSpan(i * dim));
         }
 
+        var centroids = new float[k * data.Width];
+        data.Gather(indices.AsSpan(0, count)).CopyTo(centroids, 0);
         return centroids;
     }
 }

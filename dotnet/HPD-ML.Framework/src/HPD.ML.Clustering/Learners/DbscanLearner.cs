@@ -51,7 +51,10 @@ public sealed class DbscanLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
-        var rows = FeatureRows.Read(input.TrainData, _featureColumn, ct);
+        // Beside the numbers, the search tree and what is found about each row.
+        using var read = TrainingRows<byte>.Read(
+            input.TrainData, _featureColumn, null, null, null, ct, bytesPerRow: 32);
+        var rows = FeatureRows.Check(read.All("DBSCAN"), _featureColumn);
         var parameters = Cluster(rows, ct);
         Report("Clusters", parameters.ClusterCount);
         Report("NoiseRows", parameters.NoiseRowCount);

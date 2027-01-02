@@ -1,5 +1,6 @@
 namespace HPD.ML.Regression;
 
+using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Core;
@@ -47,15 +48,16 @@ public sealed class OnlineGradientDescentLearner : IContinuableLearner, IFoldAwa
     public DataSchema GetOutputSchema(DataSchema inputSchema)
         => inputSchema.With(new DataField("Score", DataType.Float32));
 
+    // Optimized from the start: most programs train once, and the loop is inside a try.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
         var initial = InitialLinearModel.Get<RegressionScoringTransform>(
             input, this, "a linear regression (and not Poisson)", scoring => !scoring.AppliesExp);
-        var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
+        using var rows = RegressionDataLoader.Load(input.TrainData, _featureColumn, _labelColumn, ct);
+        int n = rows.Count, featureCount = rows.Width;
         InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
-        int n = features.Rows;
 
         // Initialize from initial model if provided
         double[] weights = new double[featureCount];
@@ -76,22 +78,24 @@ public sealed class OnlineGradientDescentLearner : IContinuableLearner, IFoldAwa
         {
             double passLoss = 0;
 
-            for (int i = 0; i < n; i++)
+            foreach (var block in rows.InOrder())
+            for (int k = 0; k < block.Count; k++)
             {
                 ct.ThrowIfCancellationRequested();
+                long i = block.First + k;
                 // Learning rate with optional decay
                 double lr = _options.DecreaseLearningRate
                     ? _options.LearningRate / (1.0 + pass * n + i)
                     : _options.LearningRate;
 
                 // Predict
-                var x = features[i];
+                var x = block[k];
                 double score = bias;
                 for (int j = 0; j < featureCount; j++)
                     score += weights[j] * x[j];
 
                 // Gradient of squared loss: (score - label)
-                double grad = score - labels[i];
+                double grad = score - block.Label(k);
                 passLoss += 0.5 * grad * grad;
 
                 // Update: w -= lr * (grad * x + λw)

@@ -18,8 +18,10 @@ internal sealed class FeatureRows
     public ReadOnlySpan<float> this[int row] => _numbers.AsSpan(row * FeatureCount, FeatureCount);
 
     public static FeatureRows Read(IDataHandle data, string column, CancellationToken ct)
+        => Check(data.ReadFeatures(column, ct: ct), column);
+
+    public static FeatureRows Check(FeatureMatrix x, string column)
     {
-        var x = data.ReadFeatures(column, ct: ct);
         if (x.Rows == 0)
             throw new InvalidOperationException($"There are no rows to cluster: column '{column}' is empty.");
         if (x.Width == 0)

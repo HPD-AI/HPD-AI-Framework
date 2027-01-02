@@ -32,12 +32,12 @@ internal sealed class SoftmaxLoss
 
     public (double Loss, double[] Gradient) At(double[] parameters)
     {
-        Parallelism.InBlocks(_losses.Length, b =>
+        _rows.Data.Blocks(_size, parallel: true, (b, block) =>
         {
             _checkCancelled();
             var gradient = _gradients[b] ??= new double[ParameterCount];
             Array.Clear(gradient);
-            _losses[b] = Block(parameters, gradient, b * _size, Math.Min(_rows.Count, (b + 1) * _size));
+            _losses[b] = Block(parameters, gradient, block);
         });
 
         double loss = 0;
@@ -54,14 +54,14 @@ internal sealed class SoftmaxLoss
 
     // Optimized from the start, because most programs train once.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private double Block(double[] parameters, double[] gradient, int first, int end)
+    private double Block(double[] parameters, double[] gradient, RowBlock<int> rows)
     {
         double total = 0;
         double[] row = new double[_features], scores = new double[_classes];
         int biases = _classes * _features;
-        for (int i = first; i < end; i++)
+        for (int i = 0; i < rows.Count; i++)
         {
-            Features.Widen(_rows[i], row);
+            Features.Widen(rows[i], row);
             double largest = double.NegativeInfinity;
             for (int c = 0; c < scores.Length; c++)
             {
@@ -69,7 +69,7 @@ internal sealed class SoftmaxLoss
                 largest = Math.Max(largest, scores[c]);
             }
 
-            int right = _rows.ClassOf[i];
+            int right = rows.Label(i);
             double missed = largest - scores[right], sum = 0;
             for (int c = 0; c < scores.Length; c++)
                 sum += scores[c] = Math.Exp(scores[c] - largest); // at most 1, so it is never too large

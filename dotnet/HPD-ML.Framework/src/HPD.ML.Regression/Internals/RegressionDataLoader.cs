@@ -6,12 +6,12 @@ using HPD.ML.Core;
 /// <summary>The features and labels that the regressions learn from. A label is a number of any type.</summary>
 internal static class RegressionDataLoader
 {
-    public static (FeatureMatrix Features, double[] Labels, int FeatureCount) Load(
-        IDataHandle data, string featureColumn, string labelColumn, CancellationToken ct)
-    {
-        var table = data.ToTable(new() { Columns = [.. new[] { featureColumn, labelColumn }.Distinct()] }, ct);
-        var labels = table.ReadDoubles(labelColumn, ct: ct);
-        var features = table.ReadFeatures(featureColumn, ct: ct);
-        return (features, labels, features.Width);
-    }
+    /// <param name="check">Called with each batch of rows, in order; it throws for rows that cannot be learned from.</param>
+    /// <param name="bytesPerRow">What the learner keeps for each row beside its features and label.</param>
+    public static TrainingRows<double> Load(
+        IDataHandle data, string featureColumn, string labelColumn, CancellationToken ct,
+        Action<RowBlock<double>>? check = null, int bytesPerRow = 0)
+        => TrainingRows<double>.Read(
+            data, featureColumn, labelColumn, batch => batch.ReadDoubles(labelColumn),
+            check is null ? null : (block, _) => check(block), ct, bytesPerRow: bytesPerRow);
 }

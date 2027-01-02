@@ -58,14 +58,13 @@ public sealed class OrdinaryLeastSquaresLearner : IFoldAware, IRequiresColumns
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var (features, labels, featureCount) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Rows;
-        int d = featureCount;
+        using var rows = RegressionDataLoader.Load(input.TrainData, _featureColumn, _labelColumn, ct);
+        int n = rows.Count;
+        int d = rows.Width;
 
-        var loss = new LinearLoss(features, (row, score) =>
+        var loss = LinearLoss.Of(rows, (label, score) =>
         {
-            var diff = score - labels[row];
+            var diff = score - label;
             return (0.5 * diff * diff, diff);
         }, ct);
 

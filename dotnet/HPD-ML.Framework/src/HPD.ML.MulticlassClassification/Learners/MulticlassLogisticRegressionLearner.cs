@@ -54,7 +54,7 @@ public sealed class MulticlassLogisticRegressionLearner : IFoldAware, IRequiresC
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct);
+        using var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct);
         var loss = new SoftmaxLoss(rows, ct.ThrowIfCancellationRequested);
 
         // Two classes share the work: each gets half of the weight w that LogisticRegression would give to one, and so

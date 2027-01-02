@@ -11,26 +11,44 @@ using HPD.ML.Core;
 /// out on all cores, in blocks of rows. The blocks depend on the number of rows alone, so the result does not depend
 /// on the number of cores.
 /// </summary>
-/// <param name="features">The features of each row.</param>
-/// <param name="lossOf">For a row and its score, the loss and how much it changes with the score.</param>
-/// <param name="ct">Looked at before each block.</param>
-internal sealed class LinearLoss(FeatureMatrix features, Func<int, double, (double Loss, double Slope)> lossOf, CancellationToken ct)
+internal sealed class LinearLoss
 {
     private const int LeastRows = 1024;
     private const int MostBlocks = 64; // each has a gradient of its own
 
+    private readonly int _rows, _features;
+    private readonly Action<double[], int, (double Loss, double[] Gradient)[]> _pass;
+
+    private LinearLoss(int rows, int features, Action<double[], int, (double Loss, double[] Gradient)[]> pass)
+        => (_rows, _features, _pass) = (rows, features, pass);
+
+    /// <param name="features">The features of each row.</param>
+    /// <param name="lossOf">For a row and its score, the loss and how much it changes with the score.</param>
+    /// <param name="ct">Looked at before each block.</param>
+    public LinearLoss(FeatureMatrix features, Func<int, double, (double Loss, double Slope)> lossOf, CancellationToken ct)
+    {
+        var held = Of(TrainingRows<int>.Held(features, [.. Enumerable.Range(0, features.Rows)], ct), lossOf, ct);
+        (_rows, _features, _pass) = (held._rows, held._features, held._pass);
+    }
+
+    /// <param name="rows">The features and label of each row.</param>
+    /// <param name="lossOf">For a label and a score, the loss and how much it changes with the score.</param>
+    /// <param name="ct">Looked at before each block.</param>
+    public static LinearLoss Of<TLabel>(
+        TrainingRows<TLabel> rows, Func<TLabel, double, (double Loss, double Slope)> lossOf, CancellationToken ct)
+        where TLabel : unmanaged
+        => new(rows.Count, rows.Width, (parameters, size, blocks) =>
+            rows.Blocks(size, parallel: true, (b, block) => blocks[b] = Block(parameters, block, lossOf, ct)));
+
     /// <param name="parameters">The weights, and then the bias.</param>
     public (double Loss, double[] Gradient) At(double[] parameters)
     {
-        int rows = features.Rows, featureCount = features.Width, size = Math.Max(LeastRows, (rows + MostBlocks - 1) / MostBlocks);
-        var blocks = new (double Loss, double[] Gradient)[(rows + size - 1) / size];
-        if (blocks.Length == 1)
-            blocks[0] = Block(parameters, 0, rows);
-        else
-            Parallelism.InBlocks(blocks.Length, b => blocks[b] = Block(parameters, b * size, Math.Min(rows, (b + 1) * size)));
+        int rows = _rows, size = Math.Max(LeastRows, (int)((rows + (long)MostBlocks - 1) / MostBlocks));
+        var blocks = new (double Loss, double[] Gradient)[(rows + (long)size - 1) / size];
+        _pass(parameters, size, blocks);
 
         double loss = 0;
-        var gradient = new double[featureCount + 1];
+        var gradient = new double[_features + 1];
         foreach (var block in blocks)
         {
             loss += block.Loss;
@@ -44,18 +62,20 @@ internal sealed class LinearLoss(FeatureMatrix features, Func<int, double, (doub
 
     // Optimized from the start, because most programs train once.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private (double, double[]) Block(double[] parameters, int first, int end)
+    private static (double, double[]) Block<TLabel>(
+        double[] parameters, RowBlock<TLabel> rows, Func<TLabel, double, (double Loss, double Slope)> lossOf, CancellationToken ct)
+        where TLabel : unmanaged
     {
         ct.ThrowIfCancellationRequested();
         double total = 0;
-        int featureCount = features.Width;
+        int featureCount = rows.Width;
         var gradient = new double[featureCount + 1];
         var row = new double[featureCount];
         var weights = parameters.AsSpan(0, featureCount);
-        for (int i = first; i < end; i++)
+        for (int i = 0; i < rows.Count; i++)
         {
-            TensorPrimitives.ConvertTruncating(features[i], row.AsSpan());
-            var (loss, slope) = lossOf(i, Dot(weights, row) + parameters[featureCount]);
+            TensorPrimitives.ConvertTruncating(rows[i], row.AsSpan());
+            var (loss, slope) = lossOf(rows.Label(i), Dot(weights, row) + parameters[featureCount]);
             total += loss;
             AddScaled(row, slope, gradient);
             gradient[featureCount] += slope;

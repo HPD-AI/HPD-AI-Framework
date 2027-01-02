@@ -1,5 +1,6 @@
 namespace HPD.ML.BinaryClassification;
 
+using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -45,14 +46,15 @@ public sealed class LinearSvmLearner : IFoldAware, IRequiresColumns
                 _featureColumn)
             .GetOutputSchema(inputSchema);
 
+    // Optimized from the start: most programs train once, and the loop is inside a try.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Rows;
+        using var rows = TrainingDataLoader.Load(input.TrainData, _featureColumn, _labelColumn, ct, bytesPerRow: sizeof(int));
+        int n = rows.Count, featureCount = rows.Width;
 
         var w = new double[featureCount];
         var bias = 0.0;
@@ -63,18 +65,17 @@ public sealed class LinearSvmLearner : IFoldAware, IRequiresColumns
 
         for (int epoch = 0; epoch < _options.NumberOfIterations; epoch++)
         {
-            var order = Enumerable.Range(0, n).ToArray();
-            rng.Shuffle(order);
-
             double epochLoss = 0;
 
-            foreach (int i in order)
+            foreach (var chunk in rows.Shuffled(rng))
+            for (int k = 0; k < chunk.Count; k++)
             {
                 ct.ThrowIfCancellationRequested();
                 t++;
                 double eta = 1.0 / (lambda * t); // learning rate = 1/(λt)
-                var x = features[i];
-                double y = labels[i] ? 1.0 : -1.0;
+                int i = chunk.Slots[k];
+                var x = chunk.Row(i);
+                double y = chunk.Labels[i] ? 1.0 : -1.0;
 
                 // Compute w·x + b
                 double wx = bias;

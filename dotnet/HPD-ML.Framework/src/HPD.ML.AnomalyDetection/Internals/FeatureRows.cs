@@ -12,23 +12,35 @@ internal sealed class FeatureRows
     public int Count { get; }
     public int FeatureCount { get; }
 
-    private FeatureRows(FeatureMatrix x) => (_numbers, Count, FeatureCount) = (x.Values, x.Rows, x.Width);
+    public FeatureRows(FeatureMatrix x) => (_numbers, Count, FeatureCount) = (x.Values, x.Rows, x.Width);
 
     public ReadOnlySpan<float> this[int row] => _numbers.AsSpan(row * FeatureCount, FeatureCount);
 
     public static FeatureRows Read(IDataHandle data, string column, CancellationToken ct)
     {
         var x = data.ReadFeatures(column, ct: ct);
-        if (x.Rows == 0)
-            throw new InvalidOperationException($"There are no rows to train on: column '{column}' is empty.");
-        if (x.Width == 0)
-            throw new InvalidOperationException($"The vectors in column '{column}' are empty. An isolation forest needs at least one number per row.");
-        if (!TensorPrimitives.IsFiniteAll<float>(x.Values))
-        {
-            int bad = Array.FindIndex(x.Values, v => !float.IsFinite(v));
-            throw NotFinite(column, bad / x.Width, x.Values[bad]);
-        }
+        CheckShape(x.Rows, x.Width, column);
+        CheckFinite(x.Values, x.Width, 0, column);
         return new(x);
+    }
+
+    public static void CheckShape(int rows, int width, string column)
+    {
+        if (rows == 0)
+            throw new InvalidOperationException($"There are no rows to train on: column '{column}' is empty.");
+        if (width == 0)
+            throw new InvalidOperationException($"The vectors in column '{column}' are empty. An isolation forest needs at least one number per row.");
+    }
+
+    /// <param name="numbers">Rows one after another, of which the first is row <paramref name="first"/> of all.</param>
+    public static void CheckFinite(ReadOnlySpan<float> numbers, int width, int first, string column)
+    {
+        if (numbers.IsEmpty || TensorPrimitives.IsFiniteAll(numbers))
+            return;
+        int bad = 0;
+        while (float.IsFinite(numbers[bad]))
+            bad++;
+        throw NotFinite(column, first + bad / width, numbers[bad]);
     }
 
     /// <summary>A gap would silently go one way at every split, and the row would get a score that means nothing.</summary>

@@ -1,5 +1,6 @@
 namespace HPD.ML.Regression;
 
+using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Core;
@@ -57,14 +58,17 @@ public sealed class SdcaRegressionLearner : IFoldAware, IRequiresColumns
     public DataSchema GetOutputSchema(DataSchema inputSchema)
         => inputSchema.With(new DataField("Score", DataType.Float32));
 
+    // Optimized from the start: most programs train once, and the loop is inside a try.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var (features, labels, dim) = RegressionDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Rows;
+        // A dual variable, a curvature and a place in the order for each row.
+        using var rows = RegressionDataLoader.Load(
+            input.TrainData, _featureColumn, _labelColumn, ct, bytesPerRow: 2 * sizeof(double) + sizeof(int));
+        int n = rows.Count, dim = rows.Width;
 
         double lambda = _options.L2Regularization;
         // The primal weights are α/(λn): without regularization there is no dual to ascend.
@@ -81,32 +85,31 @@ public sealed class SdcaRegressionLearner : IFoldAware, IRequiresColumns
 
         // Curvature of D in each coordinate: 1 + ‖(xᵢ, 1)‖² / (λn)
         double[] curvature = new double[n];
-        for (int i = 0; i < n; i++)
-            curvature[i] = 1.0 + scaling * (1.0 + LinearLoss.SquaredLength(features[i]));
+        foreach (var block in rows.InOrder())
+            for (int i = 0; i < block.Count; i++)
+                curvature[block.First + i] = 1.0 + scaling * (1.0 + LinearLoss.SquaredLength(block[i]));
 
-        double Residual(int i)
+        double Residual(ReadOnlySpan<float> x, double label)
         {
-            var x = features[i];
             double score = bias;
             for (int j = 0; j < dim; j++)
                 score += weights[j] * x[j];
-            return labels[i] - score;
+            return label - score;
         }
 
         for (int iter = 0; iter < _options.NumberOfIterations; iter++)
         {
-            int[] perm = Enumerable.Range(0, n).ToArray();
-            rng.Shuffle(perm);
-
-            foreach (int i in perm)
+            foreach (var chunk in rows.Shuffled(rng))
+            for (int k = 0; k < chunk.Count; k++)
             {
                 ct.ThrowIfCancellationRequested();
-                double deltaAlpha = (Residual(i) - alpha[i]) / curvature[i];
+                int slot = chunk.Slots[k], i = chunk.Ordinals[k];
+                var x = chunk.Row(slot);
+                double deltaAlpha = (Residual(x, chunk.Labels[slot]) - alpha[i]) / curvature[i];
                 alpha[i] += deltaAlpha;
 
                 // Keep (w, b) = (1/(λn)) Σ αᵢ(xᵢ, 1)
                 double step = deltaAlpha * scaling;
-                var x = features[i];
                 for (int j = 0; j < dim; j++)
                     weights[j] += step * x[j];
                 bias += step;
@@ -115,12 +118,13 @@ public sealed class SdcaRegressionLearner : IFoldAware, IRequiresColumns
             // Because (w, b) is derived from α, the duality gap P(w, b) - D(α) is (1/2n) Σ (residualᵢ - αᵢ)².
             // It bounds how far the objective is from its minimum.
             double loss = 0, gap = 0;
-            for (int i = 0; i < n; i++)
-            {
-                double residual = Residual(i);
-                loss += residual * residual;
-                gap += (residual - alpha[i]) * (residual - alpha[i]);
-            }
+            foreach (var block in rows.InOrder())
+                for (int i = 0; i < block.Count; i++)
+                {
+                    double residual = Residual(block[i], block.Label(i));
+                    loss += residual * residual;
+                    gap += (residual - alpha[block.First + i]) * (residual - alpha[block.First + i]);
+                }
             loss = loss / (2 * n) + lambda / 2 * (weights.Sum(w => w * w) + bias * bias);
             gap /= 2 * n;
 

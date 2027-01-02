@@ -1,6 +1,7 @@
 namespace HPD.ML.Transforms;
 
 using System.Numerics;
+using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -124,18 +125,37 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
+        // The mean and the mode need totals only; the median needs every value.
+        using var room = new AllRows("The median, of ILearner.ReplaceMissing,");
         var values = new List<float>();
+        var counts = new Dictionary<float, long>();
+        double sum = 0;
+        long count = 0;
         foreach (var batch in input.TrainData.Batches(new() { Columns = [_columnName] }, ct))
             using (batch)
+            {
+                if (_strategy == ReplacementStrategy.Median)
+                    room.Add(batch.Rows * 2L * sizeof(float)); // a list grows by doubling
                 foreach (double value in batch.ReadDoubles(_columnName, MissingNumbers.NaN))
                     if (!double.IsNaN(value))
-                        values.Add((float)value);
+                    {
+                        float number = (float)value;
+                        count++;
+                        if (_strategy == ReplacementStrategy.Mean)
+                            sum += number;
+                        else if (_strategy == ReplacementStrategy.Median)
+                            values.Add(number);
+                        else if (_strategy == ReplacementStrategy.Mode)
+                            CollectionsMarshal.GetValueRefOrAddDefault(counts, number, out _)++;
+                    }
+            }
 
-        float replacement = _strategy switch
+        float replacement = count == 0 ? 0f : _strategy switch
         {
-            ReplacementStrategy.Mean => values.Count > 0 ? values.Average() : 0f,
-            ReplacementStrategy.Median => values.Count > 0 ? Median(values) : 0f,
-            ReplacementStrategy.Mode => values.Count > 0 ? Mode(values) : 0f,
+            ReplacementStrategy.Mean => (float)(sum / count),
+            ReplacementStrategy.Median => Median(values),
+            // Of values that occur equally often, the one that came first: nothing is removed, so the order is kept.
+            ReplacementStrategy.Mode => counts.MaxBy(c => c.Value).Key,
             _ => 0f
         };
 
@@ -152,8 +172,6 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
             : vals[mid];
     }
 
-    private static float Mode(List<float> vals)
-        => vals.GroupBy(v => v).OrderByDescending(g => g.Count()).First().Key;
 }
 
 public enum ReplacementStrategy { Mean, Median, Mode }

@@ -1,16 +1,20 @@
 namespace HPD.ML.LightGBM;
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.LightGBM.Native;
 
 /// <summary>
-/// Converts an IDataHandle into a native LightGBM Dataset.
-/// Features are one row-major float matrix, in which a missing value is NaN, as LightGBM takes it.
+/// Converts an IDataHandle into a native LightGBM Dataset. The rows are pushed into it in stretches, so that the
+/// features are never held as a whole. The bins are found on the rows that LightGBM would sample from a whole matrix,
+/// so they are the ones it would find there.
 /// </summary>
 internal static class DatasetBuilder
 {
+    private const double Zero = 1e-35f; // LightGBM's kZeroThreshold: values nearer 0 are not listed in a sample
+
     internal static SafeDatasetHandle Build(
         IDataHandle data,
         string featureColumn,
@@ -23,161 +27,200 @@ internal static class DatasetBuilder
         SafeDatasetHandle? reference = null,
         CancellationToken ct = default)
     {
-        var (matrix, labels, weights, groups, nRows, nCols) =
-            Materialize(data, featureColumn, labelColumn, weightColumn, groupColumn, ct);
-        CheckCategories(matrix, nCols, categoricalFeatures ?? [], featureColumn);
-        if (objective == LightGbmObjective.Multiclass)
-            CheckClasses(labels, labelColumn, isTraining: reference is null);
-        else if (objective == LightGbmObjective.Binary)
-            CheckYesNo(labels, labelColumn, isTraining: reference is null);
+        bool isTraining = reference is null;
+        var classes = new Classes(labelColumn, objective);
+        using var rows = LightGbmRows.Read(
+            data, featureColumn, labelColumn, weightColumn, groupColumn,
+            (block, labels) =>
+            {
+                CheckCategories(block, categoricalFeatures ?? [], featureColumn);
+                classes.Add(labels, block.First);
+            },
+            ct);
+        if (isTraining)
+            classes.CheckSeveral();
 
         if (reference is not null)
         {
             // LightGBM does not check this. It would read beyond the end of a narrower matrix.
             NativeHelper.Check(LightGbmApi.DatasetGetNumFeature(reference.Handle, out int expected));
-            if (nCols != expected)
+            if (rows.Width != expected)
                 throw new InvalidOperationException(
-                    $"'{featureColumn}' has {nCols} values per row in the validation data, but {expected} in the training data.");
+                    $"'{featureColumn}' has {rows.Width} values per row in the validation data, but {expected} in the training data.");
         }
 
-        var matrixPin = GCHandle.Alloc(matrix, GCHandleType.Pinned);
+        nint handle;
+        if (reference is null)
+            handle = FromSample(rows, parameterString);
+        else
+            NativeHelper.Check(LightGbmApi.DatasetCreateByReference(reference.Handle, rows.Rows, out handle));
+
+        var dataset = new SafeDatasetHandle(handle);
         try
         {
-            NativeHelper.Check(LightGbmApi.DatasetCreateFromMat(
-                matrixPin.AddrOfPinnedObject(),
-                dataType: 0,  // float32
-                nRow: nRows,
-                nCol: nCols,
-                isRowMajor: 1,
-                parameters: parameterString,
-                reference: reference?.Handle ?? nint.Zero,
-                out var handle));
+            Push(dataset, rows, ct);
+            SetFloatField(dataset, "label", rows.Labels);
 
-            var dataset = new SafeDatasetHandle(handle);
-            try
-            {
-                SetFloatField(dataset, "label", labels);
+            if (rows.Weights is not null)
+                SetFloatField(dataset, "weight", rows.Weights);
 
-                if (weights is not null)
-                    SetFloatField(dataset, "weight", weights);
+            if (rows.Groups is not null)
+                SetIntField(dataset, "group", rows.Groups);
 
-                if (groups is not null)
-                    SetIntField(dataset, "group", groups);
-
-                return dataset;
-            }
-            catch
-            {
-                dataset.Dispose();
-                throw;
-            }
+            return dataset;
         }
-        finally
+        catch
         {
-            matrixPin.Free();
+            dataset.Dispose();
+            throw;
         }
     }
 
-    internal static (float[] matrix, float[] labels, float[]? weights, int[]? groups,
-                     int nRows, int nCols) Materialize(
+    /// <summary>
+    /// The rows of the data, checked. <c>var (matrix, labels, weights, groups, rows, width) = …</c> gives all of it at once.
+    /// </summary>
+    internal static LightGbmRows Materialize(
         IDataHandle data,
         string featureColumn,
         string labelColumn,
         string? weightColumn,
         string? groupColumn,
         CancellationToken ct = default)
+        => LightGbmRows.Read(data, featureColumn, labelColumn, weightColumn, groupColumn, null, ct);
+
+    /// <summary>
+    /// An empty dataset of the size of the rows, with its bins found on a sample of them: the rows that LightGBM itself
+    /// samples, and of each feature the values that are not 0, with their places in the sample.
+    /// </summary>
+    private static unsafe nint FromSample(LightGbmRows rows, string parameterString)
     {
-        // One pass over the data for all columns.
-        string?[] wanted = [featureColumn, labelColumn, weightColumn, groupColumn];
-        var table = data.ToTable(new() { Columns = [.. wanted.OfType<string>().Distinct()] }, ct);
-        if (table.RowCount == 0)
-            throw new InvalidOperationException("LightGBM cannot train or validate on data with no rows.");
+        NativeHelper.Check(LightGbmApi.GetSampleCount(rows.Rows, parameterString, out int most));
+        var places = new int[most];
+        int count;
+        fixed (int* at = places)
+            NativeHelper.Check(LightGbmApi.SampleIndices(rows.Rows, parameterString, at, out count));
+        var sample = rows.Gather(places.AsSpan(0, count));
 
-        var features = table.ReadFeatures(featureColumn, MissingNumbers.NaN, ct: ct);
-        var labels = table.ReadSingles(labelColumn, ct: ct);
-        var weights = weightColumn is null ? null : table.ReadSingles(weightColumn, ct: ct);
-        if (weights is not null)
+        int width = rows.Width;
+        var lengths = new int[width];
+        for (int i = 0; i < sample.Length; i++)
+            if (Listed(sample[i]))
+                lengths[i % width]++;
+
+        // One block for all features, each from where the one before it ends.
+        long total = lengths.Sum(l => (long)l);
+        var values = GC.AllocateUninitializedArray<double>(checked((int)total), pinned: true);
+        var indices = GC.AllocateUninitializedArray<int>(values.Length, pinned: true);
+        var valueStarts = new nint[width];
+        var indexStarts = new nint[width];
+        var next = new int[width];
+        for (int f = 0, from = 0; f < width; from += lengths[f++])
         {
-            int bad = Array.FindIndex(weights, w => !(w >= 0 && float.IsFinite(w)));
-            if (bad >= 0)
-                throw new InvalidOperationException(
-                    $"Row {bad} of the weight column '{weightColumn}' is {weights[bad]}. A weight must be 0 or more, and finite.");
-            if (weights.All(w => w == 0))
-                throw new InvalidOperationException($"Every weight in '{weightColumn}' is 0, so there is nothing to learn from.");
+            next[f] = from;
+            valueStarts[f] = (nint)Unsafe.AsPointer(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), from));
+            indexStarts[f] = (nint)Unsafe.AsPointer(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(indices), from));
         }
-        var groups = groupColumn is null ? null : GroupSizes(table.ReadValues(groupColumn, ct), groupColumn);
+        for (int row = 0, i = 0; row < count; row++)
+            for (int f = 0; f < width; f++, i++)
+                if (Listed(sample[i]))
+                {
+                    int to = next[f]++;
+                    values[to] = sample[i];
+                    indices[to] = row;
+                }
 
-        return (features.Values, labels, weights, groups, features.Rows, features.Width);
+        fixed (nint* value = valueStarts, index = indexStarts)
+        fixed (int* length = lengths)
+        {
+            NativeHelper.Check(LightGbmApi.DatasetCreateFromSampledColumn(
+                value, index, width, length, count, rows.Rows, rows.Rows, parameterString, out nint handle));
+            GC.KeepAlive(values);
+            GC.KeepAlive(indices);
+            return handle;
+        }
+
+        static bool Listed(float value) => Math.Abs((double)value) > Zero || float.IsNaN(value);
     }
 
-    /// <summary>The number of rows of each group, whose rows must follow each other.</summary>
-    private static int[] GroupSizes(object?[] column, string name)
+    private static unsafe void Push(SafeDatasetHandle dataset, LightGbmRows rows, CancellationToken ct)
     {
-        var sizes = new List<int>();
-        var seen = new HashSet<object>();
-        for (int row = 0, start = 0; row < column.Length; row++)
+        foreach (var block in rows.Features())
         {
-            var group = column[row]
-                ?? throw new InvalidOperationException($"Row {row} of the group column '{name}' has no value.");
-            if (row == start && !seen.Add(group))
-                throw new InvalidOperationException(
-                    $"The rows of group {group} in '{name}' do not follow each other: it starts again at " +
-                    $"row {row}. Sort the data by group.");
-            if (row + 1 == column.Length || !Equals(group, column[row + 1]))
-            {
-                sizes.Add(row + 1 - start);
-                start = row + 1;
-            }
+            ct.ThrowIfCancellationRequested();
+            fixed (float* values = block.Values)
+                NativeHelper.Check(LightGbmApi.DatasetPushRows(
+                    dataset.Handle, values, dataType: 0, block.Count, block.Width, block.First));
         }
-        return [.. sizes];
     }
 
     /// <summary>
     /// LightGBM cuts fractions off, so that different values would become one category. It takes negative ones as missing.
     /// </summary>
-    private static void CheckCategories(float[] matrix, int nCols, IReadOnlyList<int> categoricalFeatures, string featureColumn)
+    private static void CheckCategories(RowBlock<byte> block, IReadOnlyList<int> categoricalFeatures, string featureColumn)
     {
         const float largest = 1 << 24; // above this, float cannot hold every whole number
 
+        var matrix = block.Values;
+        int width = block.Width;
         foreach (int feature in categoricalFeatures)
         {
-            if (feature < 0 || feature >= nCols)
+            if (feature < 0 || feature >= width)
                 throw new InvalidOperationException(
-                    $"There is no categorical feature {feature}: '{featureColumn}' has {nCols} values per row, counted from 0.");
-            for (int i = feature; i < matrix.Length; i += nCols)
+                    $"There is no categorical feature {feature}: '{featureColumn}' has {width} values per row, counted from 0.");
+            for (int i = feature; i < matrix.Length; i += width)
             {
                 float value = matrix[i];
                 if (!float.IsNaN(value) && !(MathF.Abs(value) <= largest && value == MathF.Truncate(value)))
                     throw new InvalidOperationException(
-                        $"Row {i / nCols} of '{featureColumn}' has {value} for categorical feature {feature}. " +
+                        $"Row {block.First + i / width} of '{featureColumn}' has {value} for categorical feature {feature}. " +
                         "A category must be a whole number up to 16777216, or NaN or negative if it is missing.");
             }
         }
     }
 
     /// <summary>
-    /// LightGBM cuts fractions off, and trains on rows of a single class without a word. It reports a class outside its
-    /// range by itself.
+    /// What a classification needs of the labels. LightGBM cuts fractions off, and trains on rows of a single class
+    /// without a word. It reports a class outside its range by itself. It takes every number above 0 as yes, and all
+    /// others and NaN as no.
     /// </summary>
-    private static void CheckClasses(float[] labels, string labelColumn, bool isTraining)
+    private sealed class Classes(string labelColumn, LightGbmObjective objective)
     {
-        for (int i = 0; i < labels.Length; i++)
-            if (!float.IsInteger(labels[i]))
-                throw new InvalidOperationException(FormattableString.Invariant(
-                    $"Row {i} of the label '{labelColumn}' is {labels[i]}, but a class is a whole number from 0. ") +
-                    "Use ValueToKey to number the classes, or LightGbmRegression if the label is an amount.");
-        if (isTraining && !labels.AsSpan().ContainsAnyExcept(labels[0]))
-            throw new InvalidOperationException(
-                $"Every row of the label '{labelColumn}' has class {labels[0]}. There must be rows of at least two classes to learn what tells them apart.");
-    }
+        private float? _first;
+        private bool _several;
 
-    /// <summary>LightGBM takes every number above 0 as yes, and all others and NaN as no.</summary>
-    private static void CheckYesNo(float[] labels, string labelColumn, bool isTraining)
-    {
-        if (labels.AsSpan().IndexOfAnyExcept(0, 1) is >= 0 and var wrong)
-            throw YesNo.Wrong(wrong, labelColumn, labels[wrong]);
-        if (isTraining && !labels.AsSpan().ContainsAnyExcept(labels[0]))
-            throw YesNo.OnlyOneKind(labels[0] == 1, labelColumn);
+        public void Add(float[] labels, int firstRow)
+        {
+            if (objective == LightGbmObjective.Multiclass)
+            {
+                for (int i = 0; i < labels.Length; i++)
+                    if (!float.IsInteger(labels[i]))
+                        throw new InvalidOperationException(FormattableString.Invariant(
+                            $"Row {firstRow + i} of the label '{labelColumn}' is {labels[i]}, but a class is a whole number from 0. ") +
+                            "Use ValueToKey to number the classes, or LightGbmRegression if the label is an amount.");
+            }
+            else if (objective == LightGbmObjective.Binary)
+            {
+                if (labels.AsSpan().IndexOfAnyExcept(0, 1) is >= 0 and var wrong)
+                    throw YesNo.Wrong(firstRow + wrong, labelColumn, labels[wrong]);
+            }
+            else
+                return;
+            if (labels.Length > 0)
+            {
+                _first ??= labels[0];
+                _several |= labels.AsSpan().ContainsAnyExcept(_first.Value);
+            }
+        }
+
+        public void CheckSeveral()
+        {
+            if (_several || _first is not { } only)
+                return;
+            throw objective == LightGbmObjective.Binary
+                ? YesNo.OnlyOneKind(only == 1, labelColumn)
+                : new InvalidOperationException(
+                    $"Every row of the label '{labelColumn}' has class {only}. There must be rows of at least two classes to learn what tells them apart.");
+        }
     }
 
     private static void SetFloatField(SafeDatasetHandle handle, string name, float[] values)

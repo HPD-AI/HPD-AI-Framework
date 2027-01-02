@@ -49,16 +49,15 @@ public sealed class LogisticRegressionLearner : IFoldAware, IRequiresColumns
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var (features, labels, featureCount) = TrainingDataLoader.Load(
-            input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Rows;
+        using var rows = TrainingDataLoader.Load(input.TrainData, _featureColumn, _labelColumn, ct);
+        int n = rows.Count, featureCount = rows.Width;
 
-        var loss = new LinearLoss(features, (row, logit) =>
+        var loss = LinearLoss.Of(rows, (label, logit) =>
         {
             // Log(1 + Exp(x)) and the sigmoid need only Exp(-|x|), which is never too large.
             double small = Math.Exp(-Math.Abs(logit)), probability = logit >= 0 ? 1 / (1 + small) : small / (1 + small);
-            bool wrong = labels[row] == (logit < 0);
-            return (Math.Log(1 + small) + (wrong ? Math.Abs(logit) : 0), probability - (labels[row] ? 1 : 0));
+            bool wrong = label == (logit < 0);
+            return (Math.Log(1 + small) + (wrong ? Math.Abs(logit) : 0), probability - (label ? 1 : 0));
         }, ct);
 
         var initial = new double[featureCount + 1];
