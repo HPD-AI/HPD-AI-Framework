@@ -282,6 +282,8 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         {
             conversation.Current = opened;
             _notes.Add(new(NoteKinds.TabOpened, $"The page opened {opened.Name}, and the steps go on there."));
+            // From here on the agent knows of it, and is told when it goes, even in the same call.
+            conversation.Told.Add(opened);
             try
             {
                 await opened.UseAsync(cancellationToken).ConfigureAwait(false);
