@@ -484,7 +484,7 @@
 
   const about = () => {
     const w = window, d = document, top = d.documentElement;
-    return { url: d.URL, title: words(d.title), state: d.readyState, status: performance.getEntriesByType('navigation')[0]?.responseStatus || 0, width: w.innerWidth, height: w.innerHeight,
+    return { mac: /^Mac/.test(navigator.platform) || undefined, url: d.URL, title: words(d.title), state: d.readyState, status: performance.getEntriesByType('navigation')[0]?.responseStatus || 0, width: w.innerWidth, height: w.innerHeight,
              x: Math.round(w.scrollX), y: Math.round(w.scrollY), pageHeight: Math.max(top?.scrollHeight || 0, d.body?.scrollHeight || 0) };
   };
   const begin = from => { next = Math.max(next, from); known = new WeakMap(); };      // numbers are given once in a conversation, whichever frame or page they are of
@@ -494,6 +494,7 @@
     info.frames = out.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
     info.text = out.map(l => '  '.repeat(l.depth) + l.text.replace(/\n/g, '\n' + '  '.repeat(l.depth + 1)));
     info.next = next;
+    kit.remember?.(info.text);         // it is what the agent was shown
     return info;
   };
 

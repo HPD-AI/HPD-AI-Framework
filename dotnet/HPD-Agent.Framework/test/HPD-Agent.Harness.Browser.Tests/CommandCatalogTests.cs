@@ -24,7 +24,7 @@ public class CommandCatalogTests
     [Theory]
     [InlineData("browsingContext.navigate", """{"context":"a","url":"https://example.com/","wait":"complete"}""")]
     [InlineData("emulation.setGeolocationOverride", """{"coordinates":{"latitude":1.5,"longitude":2},"contexts":["a"]}""")]
-    [InlineData("script.evaluate", """{"expression":"1","target":{"context":"a"},"awaitPromise":true}""")]
+    [InlineData("script.getRealms", """{"context":"a"}""")]
     public void A_right_BiDi_command_passes(string method, string parameters) => Check(CommandCatalog.Bidi, method, parameters).Should().BeEmpty();
 
     [Theory]

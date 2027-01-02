@@ -22,6 +22,13 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
 
     private static HPDAIFunctionFactory.HPDAIFunction Function(string name) => Functions.Single(f => f.Name == name);
 
+    /// <summary>Steps as a model writes them.</summary>
+    internal static IReadOnlyList<BrowserStep> Steps(string json)
+    {
+        var read = Function("BrowserAct").ArgumentBinder!(JsonDocument.Parse($$"""{"steps":[{{json}}]}""").RootElement);
+        return read.Errors is [var wrong, ..] ? throw new ArgumentException($"{wrong.Property}: {wrong.ErrorMessage}") : (IReadOnlyList<BrowserStep>)read.Value!.GetType().GetProperty("steps")!.GetValue(read.Value)!;
+    }
+
     /// <summary>A call as a model writes it, read by the harness's own reading of it.</summary>
     private static async Task<JsonElement> CallAsync(string name, string json)
     {
@@ -32,6 +39,9 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
         var harness = new BrowserToolHarness();
         return name switch
         {
+            // What is right needs a browser.
+            "BrowserAct" when Get<IReadOnlyList<BrowserStep>>("steps") is { Count: > 0 } steps && StepChecks.Of(steps).Count == 0 =>
+                JsonSerializer.SerializeToElement(new BrowserActResult { Ok = true, Steps = [.. steps.Select(static s => new StepAnswer { Step = BrowserToolHarness.NameOf(s), Effect = Effects.NotRun })] }, HpdAgentJsonUtilities.DefaultOptions),
             "BrowserAct" => JsonSerializer.SerializeToElement(await harness.BrowserActAsync(Get<IReadOnlyList<BrowserStep>>("steps")), HpdAgentJsonUtilities.DefaultOptions),
             // What is right needs a browser.
             "BrowserObserve" => JsonSerializer.SerializeToElement(StepChecks.Of(Get<BrowserLook>("look")) is null ? new() { Ok = true } : await harness.BrowserObserveAsync(Get<BrowserLook>("look")), HpdAgentJsonUtilities.DefaultOptions),
@@ -124,7 +134,7 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
         var answer = await CallAsync("BrowserAct", $$"""{"steps":[{{step}}]}""");
         answer.GetProperty("steps")[0].GetProperty("effect").GetString().Should().Be("not_run", answer.GetRawText());
         answer.GetProperty("steps")[0].GetProperty("step").GetString().Should().Be(JsonDocument.Parse(step).RootElement.GetProperty("step").GetString());
-        answer.GetProperty("error").GetProperty("code").GetString().Should().Be("action_unsupported", "nothing is built yet");
+        answer.GetProperty("ok").GetBoolean().Should().BeTrue("no mistake is found in it");
     }
 
     [Theory]

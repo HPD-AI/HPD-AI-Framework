@@ -35,7 +35,11 @@ internal sealed record PageView(string Url, string Title, int Status, bool Loadi
 /// <param name="Sight">Whether the frame is in sight. What is in one that is not is not either.</param>
 /// <param name="Within">The ref of the frame's element in the page around it.</param>
 /// <param name="Order">Its place in the page, and that of the frames around it.</param>
-internal sealed record PagePlace(string Frame, string? Session = null, bool Sight = true, int Depth = 0, string? Within = null, IReadOnlyList<int>? Order = null);
+internal sealed record PagePlace(string Frame, string? Session = null, bool Sight = true, int Depth = 0, string? Within = null, IReadOnlyList<int>? Order = null)
+{
+    /// <summary>The document around the frame; null for the tab's own.</summary>
+    public PagePlace? Parent { get; init; }
+}
 
 /// <summary>Rows, and what the page says of more of them.</summary>
 /// <param name="Total">How many the page claims to have.</param>
@@ -54,12 +58,12 @@ internal sealed record PageFind(string Ref, string? Role, string? Name, string? 
 }
 
 /// <summary>Reads what a tab shows, its frames in the places where they are, with the scripts of this folder.</summary>
-internal sealed class PageReader(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : BrowserSteps(hub, conversation, tab)
+internal class PageReader(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : BrowserSteps(hub, conversation, tab)
 {
     private static readonly string Install = Scripts();
 
     // The scripts stay in their world for as long as the document lives, so they are sent once for each.
-    private const string Call = "a => { const h = globalThis.hpd; if (!h) return null; const [name, x] = JSON.parse(a); return JSON.stringify(h[name](x)); }";
+    private const string Call = "a => { const h = globalThis.hpd; if (!h) return null; const [name, x] = JSON.parse(a), r = h[name](x); return r?.then ? r.then(v => JSON.stringify(v)) : JSON.stringify(r); }";
     private const string Frame = "a => globalThis.hpd.byRef(JSON.parse(a))";
 
     /// <summary>A page that is replaced while it is read is read again: no two halves of two pages.</summary>
@@ -76,7 +80,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             return string.Join('\n', new StreamReader(resource, Encoding.UTF8).ReadToEnd().Split('\n').SkipWhile(static l => l.StartsWith("//", StringComparison.Ordinal))).TrimEnd();
         }
 
-        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k))); }} return ({Call})(a); }}";
+        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Script("act")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k))); }} return ({Call})(a); }}";
     }
 
     /// <summary>What a part of a page is asked for, each with where the page is.</summary>
@@ -98,10 +102,13 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
         })
         """;
 
-    private PagePlace Whole => new(Tab.Id);
+    protected PagePlace Whole => new(Tab.Id);
 
     /// <summary>Where the tab was when it was last read.</summary>
     public PageState? State { get; private set; }
+
+    /// <summary>The browser shows a page of its own, as this one did not open: why, as far as it says.</summary>
+    public string? NotOpened { get; private set; }
 
     /// <summary>Asks the page only where it is.</summary>
     public Task WhereAsync(CancellationToken cancellationToken = default) => AskAsync(Whole, "where", [], cancellationToken);
@@ -181,8 +188,10 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
 
     /// <summary>The one thing that is meant.</summary>
     /// <exception cref="BrowserException">There is none, or there are several, which it names.</exception>
-    public async Task<PageFind> WhichAsync(On on, CancellationToken cancellationToken = default)
+    /// <param name="use">What for: press, write or tick. Of several with one name, those that can be used so are meant.</param>
+    public async Task<PageFind> WhichAsync(On on, CancellationToken cancellationToken = default, string? use = null)
     {
+        List<On> near = [];
         var asked = JsonSerializer.SerializeToNode(on, BrowserJson.Default.On)!;
         List<PageFind> found = [];
         var total = 0;
@@ -191,7 +200,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             // A number is of one document, and it is known of which. So a ref of another tab is not looked for here.
             if (conversation.PlaceOf(name) is not { } place || place.Tab != Tab.Id) throw conversation.PlaceOf(name) is { } other && conversation.NameOf(other.Tab) is { } there
                 ? new BrowserException(Refusal.StaleElement, $"{name} is in tab {there}.") { Hint = $"Add \"tab\": \"{there}\"." } : Gone(name);
-            var (page, _) = await AskAsync(place.Place, "which", new() { ["on"] = asked, ["limit"] = Candidates }, cancellationToken).ConfigureAwait(false);
+            var (page, _) = await AskAsync(place.Place, "which", new() { ["on"] = asked, ["limit"] = Candidates, ["use"] = use }, cancellationToken).ConfigureAwait(false);
             if (page.TryGetProperty("gone", out var gone) && gone.GetBoolean()) throw Gone(name);
             if (page.TryGetProperty("now", out var now))
                 throw new BrowserException(Refusal.StaleElement, $"{name} does not fit the words that came with it.") { Hint = "What it is now is in things. To take it as it is, give only the ref.", Things = [Found(now, place.Place).On] };
@@ -203,8 +212,9 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
                 var (some, all) = Founds(page, place);
                 found.AddRange(some);
                 total += all;
+                if (page.TryGetProperty("near", out var close)) near.AddRange(close.EnumerateArray().Select(f => Found(f, place).OneOfSeveral));
                 await Task.CompletedTask.ConfigureAwait(false);
-            }, "which", _ => new() { ["on"] = asked.DeepClone(), ["limit"] = on.Nth is { } n ? n + 1 : Candidates }, null, cancellationToken).ConfigureAwait(false);
+            }, "which", _ => new() { ["on"] = asked.DeepClone(), ["limit"] = on.Nth is { } n ? n + 1 : Candidates, ["use"] = use }, null, cancellationToken).ConfigureAwait(false);
 
         // One frame has the whole name and another only a part of it.
         if (found.Any(static f => f.Exact) && found.RemoveAll(static f => !f.Exact) is > 0 and var partly) total -= partly;
@@ -213,7 +223,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             return nth < found.Count ? found[nth] : throw new BrowserException(Refusal.NotFound, found.Count == 0 ? Missing(on) : $"There are only {total} that fit, and nth counts from 0.");
         return total switch
         {
-            0 => throw new BrowserException(Refusal.NotFound, Missing(on)) { Hint = on.In is null ? "Look for it with fewer words, or see what is there." : "It may have none, or stand further away from that: look without in." },
+            0 => throw new BrowserException(Refusal.NotFound, Missing(on)) { Hint = on.In is not null ? "It may have none, or stand further away from that: look without in." : near.Count > 0 ? "What comes near is in things." : "Look for it with fewer words, or see what is there.", Things = near.Count > 0 ? [.. near.Take(Candidates)] : null },
             1 => found[0],
             _ => throw new BrowserException(Refusal.AmbiguousTarget, $"{total} things fit{(total > Candidates ? $", of which the first {Candidates} are named" : "")}.")
             { Hint = "Give the ref of one, more words, or nth.", Things = [.. found.Take(Candidates).Select(static f => f.OneOfSeveral)] },
@@ -338,7 +348,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
     private static PageFind Found(JsonElement f, PagePlace place) => new(Text(f, "ref")!, Text(f, "role"), Text(f, "name"), Text(f, "text"), Text(f, "near"), Text(f, "under"),
         f.TryGetProperty("screen", out var screen) ? screen.GetDouble() : 1, Text(f, "address"), f.TryGetProperty("exact", out var exact) && exact.GetBoolean(), place, [.. place.Order ?? [], f.GetProperty("at").GetInt32()]);
 
-    private static BrowserException Gone(string? name) => new(Refusal.StaleElement, $"{name} is not on the page any more.") { Hint = "Refs are of one page. Look at the page, or name it by its words." };
+    protected static BrowserException Gone(string? name) => new(Refusal.StaleElement, $"{name} is not on the page any more.") { Hint = "Refs are of one page. Look at the page, or name it by its words." };
 
     private static string Missing(On on)
     {
@@ -355,11 +365,11 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
 
     // ------------------------------------------------------------------ frames and calls
 
-    private sealed class PageReplacedException() : BrowserException(Refusal.StaleElement, "The page was replaced while it was read.");
+    protected sealed class PageReplacedException() : BrowserException(Refusal.StaleElement, "The page was replaced while it was read.");
 
     private static IEnumerable<(PagePlace Place, int Line)> Frames(PagePlace place, JsonElement page) =>
         page.GetProperty("frames").EnumerateArray().Select(f => (new PagePlace("", place.Session, place.Sight && f.GetProperty("sight").GetBoolean(), place.Depth + 1, f.GetProperty("ref").GetString(),
-            [.. place.Order ?? [], f.TryGetProperty("at", out var at) ? at.GetInt32() : 0]), f.TryGetProperty("line", out var line) ? line.GetInt32() : 0));
+            [.. place.Order ?? [], f.TryGetProperty("at", out var at) ? at.GetInt32() : 0]) { Parent = place }, f.TryGetProperty("line", out var line) ? line.GetInt32() : 0));
 
     private async Task<PagePlace> EnterAsync(PagePlace frame, StepValues values, CancellationToken cancellationToken) =>
         frame with { Frame = await FrameAsync(frame.Within!, values, cancellationToken).ConfigureAwait(false) };
@@ -371,10 +381,17 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
         return Frames(thing.Place, page).FirstOrDefault().Place is { } frame ? await EnterAsync(frame, values, cancellationToken).ConfigureAwait(false) : null;
     }
 
-    private static string? Text(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    /// <summary>The document in the frame that has this ref; null when there is none.</summary>
+    protected async Task<PagePlace?> InnerAsync(PagePlace around, string frame, CancellationToken cancellationToken)
+    {
+        var (page, values) = await AskAsync(around, "frameOf", new() { ["on"] = frame }, cancellationToken).ConfigureAwait(false);
+        return Frames(around, page).FirstOrDefault().Place is { } inner ? await EnterAsync(inner, values, cancellationToken).ConfigureAwait(false) : null;
+    }
+
+    protected static string? Text(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>What a script of ours says of a document.</summary>
-    private async Task<(JsonElement Page, StepValues Values)> AskAsync(PagePlace place, string script, JsonObject with, CancellationToken cancellationToken)
+    protected async Task<(JsonElement Page, StepValues Values)> AskAsync(PagePlace place, string script, JsonObject with, CancellationToken cancellationToken)
     {
         if (Tab.Dialog is { IsCompletedSuccessfully: true } open) throw open.Result.Refused(Tab.Name);
         var (session, values) = (place.Session, new StepValues { ["frame"] = place.Frame });
@@ -399,6 +416,9 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             {
                 double height = Math.Max(1, page.GetProperty("height").GetInt32());
                 var address = Text(page, "url")!;
+                // The browser's own page for what did not open.
+                NotOpened = address.StartsWith("chrome-error:", StringComparison.Ordinal) ? "" : address.StartsWith("about:", StringComparison.Ordinal) && address.Contains("error?e=", StringComparison.Ordinal) ? Uri.UnescapeDataString(address.Split("e=", 2) is [_, var why] ? why.Split('&')[0] : "") : null;
+                if (NotOpened is not null) address = "";
                 Tab.Seen = State = new(Tab.Name, address.StartsWith("data:", StringComparison.Ordinal) && address.Length > 60 ? address[..60] + "…" : address, Text(page, "title")!,
                     Math.Round(page.GetProperty("y").GetInt32() / height + 1, 1), Math.Round(high.GetInt32() / height, 1));
             }

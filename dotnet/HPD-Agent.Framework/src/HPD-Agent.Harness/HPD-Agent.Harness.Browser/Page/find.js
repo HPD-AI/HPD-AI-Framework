@@ -101,9 +101,17 @@
     return list.filter(c => out.has(c));
   }
 
-  /** What is meant. all: also what only has a part of the name, after what has all of it. */
-  function resolve(ix, on, all) {
+  const USES = {
+    press: t => t.control,
+    write: t => is(t.e, 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=image]), textarea, select') || t.e.isContentEditable || /^(textbox|combobox|listbox|spinbutton|slider)$/.test(t.role) || !!t.e.getAttribute?.('aria-haspopup')?.match(/^(listbox|true)$/),
+    tick: t => /^(checkbox|radio|switch)$/.test(t.role) || /^menuitem(checkbox|radio)$/.test(t.e.getAttribute('role') || ''),
+  };
+
+  /** What is meant. use: what for (press, write or tick), which decides between things of one name. all: also what only has a part of the name, after what has all of it. */
+  function resolve(ix, on, all, use) {
     let list = fits(ix, on);
+    // "Login" is the form, its heading and its button. Who wants to press means what can be pressed.
+    const meant = use && list.filter(c => USES[use](c.t)); if (meant?.length) list = meant;
     if (on.in) { const marks = resolve(ix, { ...on.in, nth: on.in.nth }, false); list = near(ix, list.filter(c => !marks.some(m => m.t === c.t)), marks); }
     const exact = list.filter(c => c.exact);
     if (exact.length) list = all ? [...exact, ...list.filter(c => !c.exact)] : exact;
@@ -158,19 +166,26 @@
         else { list = [...held.keys()].sort((a, b) => a.order - b.order).map(t => ({ t, exact: true })); where = held; }
       } else if (on.text && !on.role) for (const c of list) { const at = index.low.indexOf(same(on.text), c.t.from); if (at >= 0 && at < c.t.to) where.set(c.t, [at, at + same(on.text).length]); }
       const out = { ...answer(index), total: list.length, found: list.slice(0, limit).map(c => ({ ...tell(index, c.t, links, where.get(c.t)), exact: c.exact })) };
+      kit.remember?.(out.found.map(f => f.ref));
       return { ...out, next: kit.next() };
     },
 
     /** The one thing that is meant, or those it could be. */
-    which({ from, unseen, on, limit }) {
+    which({ from, unseen, on, limit, use }) {
       kit.begin(from);
       if (on.ref && !on.role && !on.name && !on.text && !on.state && !on.in) {
         const e = byRef(on.ref);
         if (e) return { ...kit.about(), frames: [], total: 1, found: [{ ref: on.ref, exact: true, hidden: hidden(e), at: 0 }], next: kit.next() };
       }
       index = build(top(), unseen);
-      const list = resolve(index, { ...on, top: true }, false), known = on.ref ? byRef(on.ref) : undefined;
+      const list = resolve(index, { ...on, top: true }, false, use), known = on.ref ? byRef(on.ref) : undefined;
       const out = { ...answer(index), gone: on.ref ? !known : undefined, total: list.length, found: list.slice(0, limit).map(c => ({ ...tell(index, c.t), exact: c.exact })) };
+      if (!on.ref || list.length !== 1) kit.remember?.(out.found.map(f => f.ref));         // they are told of
+      // Nothing fits: what comes near, so that nobody has to look for it.
+      if (!list.length && !on.ref) {
+        const some = [on.name && { text: on.name }, on.in && { ...on, in: undefined, nth: undefined }, on.role && { role: on.role }].filter(Boolean).map(o => resolve(index, { ...o, top: true }, true).filter(c => c.t.role && (c.t.control || !use)));
+        out.near = (some.find(s => s.length && s.length < 200) || []).slice(0, 5).map(c => tell(index, c.t)); kit.remember?.(out.near.map(f => f.ref));
+      }
       // It is there, and is something else by now.
       if (known && !list.length) { const t = index.things.find(t => t.e === known); if (t) out.now = tell(index, t); }
       return { ...out, next: kit.next() };

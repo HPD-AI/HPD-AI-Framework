@@ -1,0 +1,539 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HPD.Agent.ToolHarness.Browser.Connection;
+using HPD.Agent.ToolHarness.Browser.Page;
+using HPD.Agent.ToolHarness.Browser.Vocabulary;
+
+namespace HPD.Agent.ToolHarness.Browser;
+
+/// <summary>Who does a list of steps, and what may stop it.</summary>
+internal sealed record ActOptions
+{
+    /// <summary>A person has written something: the list ends, so that they are heard.</summary>
+    public Func<bool> PersonWaits { get; init; } = static () => false;
+
+    /// <summary>What raw commands may touch.</summary>
+    public Func<AccessClass, bool> Allowed { get; init; } = static c => c is AccessClass.Page or AccessClass.Capture;
+}
+
+/// <summary>Does the steps of a <c>BrowserAct</c> call in order, each checked before and proven after. The list ends at the first that failed.</summary>
+internal sealed class BrowserActor(BrowserConversation conversation, ActOptions options)
+{
+    private readonly List<Note> _notes = [];
+
+    /// <summary>What went wrong with a step, and what it came to.</summary>
+    private sealed class StepFailed(StepAnswer answer) : Exception
+    {
+        public StepAnswer Answer => answer;
+    }
+
+    public async Task<BrowserActResult> RunAsync(IReadOnlyList<BrowserStep> steps, CancellationToken cancellationToken)
+    {
+        if (steps.Count == 0) return new() { Ok = false, Steps = [], Error = new(Refusal.InvalidStep.Token(), "There are no steps.", "Give 1 to 64.") };
+        var wrong = StepChecks.Of(steps);
+        if (wrong.Count > 0) return new() { Ok = false, Steps = [.. steps.Select((s, i) => Answer(s, wrong.ContainsKey(i) ? Effects.Refused : Effects.NotRun) with { Error = wrong.GetValueOrDefault(i) })] };
+
+        await conversation.Acting.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var tab in conversation.Tabs) tab.Traffic.Mark();
+            List<StepAnswer> answers = [];
+            BrowserError? error = null;
+            var ended = false;
+            foreach (var step in steps)
+            {
+                if (ended) { answers.Add(Answer(step, Effects.NotRun)); continue; }
+                if (options.PersonWaits())
+                {
+                    error = new(Refusal.UserMessage.Token(), "A person has written something. Read it before you go on.");
+                    answers.Add(Answer(step, Effects.NotRun));
+                    ended = true;
+                    continue;
+                }
+                answers.Add(await OneAsync(step, cancellationToken).ConfigureAwait(false));
+                ended = answers[^1].Error is not null;
+            }
+
+            var ok = error is null && answers.All(static a => a.Error is null && a.Effect != Effects.NotRun);
+            var (page, tabs) = await WhereAsync(cancellationToken).ConfigureAwait(false);
+            if (conversation.Current is { } now) _notes.AddRange(now.Traffic.Telling(page?.Address));
+            return new() { Ok = ok, Steps = answers, Error = error, Page = page, Tabs = tabs, Notes = _notes.Count > 0 ? _notes : null };
+        }
+        finally { conversation.Acting.Release(); }
+    }
+
+    private static StepAnswer Answer(BrowserStep step, string effect) => new() { Step = BrowserToolHarness.NameOf(step), Effect = effect };
+
+    private async Task<(PageState? Page, IReadOnlyList<PageState>? Tabs)> WhereAsync(CancellationToken cancellationToken)
+    {
+        var current = conversation.Current;
+        if (current is not null)
+            try { await Actor(current).WhereAsync(cancellationToken).ConfigureAwait(false); }
+            catch (BrowserException) { /* a dialog holds it, or it is on its way: where it was last */ }
+        var others = conversation.Tabs.Where(t => t != current).OrderBy(static t => t.Number).Select(static t => t.Seen ?? new PageState(t.Name, "", "")).ToArray();
+        return (current is null ? null : current.Seen ?? new PageState(current.Name, "", ""), others.Length > 0 ? others : null);
+    }
+
+    private PageActor Actor(BrowserTab tab) => new(conversation.Hub, conversation, tab);
+
+    // ------------------------------------------------------------------ one step
+
+    private async Task<StepAnswer> OneAsync(BrowserStep step, CancellationToken cancellationToken)
+    {
+        PageActor? actor = null;
+        try
+        {
+            if (step is NavigateStep { } open && (open.Tab == StepChecks.NewTab || open.Tab is null && conversation.Tabs.Count == 0))
+            {
+                if (open.To is null) throw new BrowserException(Refusal.InvalidStep, "No page is open, so there is none to change the size of.") { Hint = "Give to as well." };
+                conversation.Current = await conversation.OpenTabAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else conversation.Current = conversation.TabNamed(step.Tab == StepChecks.NewTab ? null : step.Tab);
+
+            var tab = conversation.Current!;
+            actor = Actor(tab);
+            // While a page asks, it stands still, whichever tab it is in: the browser shows one window.
+            if (step is not AnswerDialogStep)
+                foreach (var asking in conversation.Tabs.Where(static t => t.Dialog.IsCompletedSuccessfully))
+                    if (!await AlertAsync(asking, cancellationToken).ConfigureAwait(false)) throw asking.Dialog.Result.Refused(asking.Name);
+
+            var answer = step switch
+            {
+                NavigateStep s => await NavigateAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                ClickStep s => await ClickAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                FillStep s => await FillAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                TypeStep s => await TypeAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                CloseTabStep => await CloseAsync(actor, cancellationToken).ConfigureAwait(false),
+                AnswerDialogStep s => await DialogAsync(tab, s, cancellationToken).ConfigureAwait(false),
+                RawStep s => await SendAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                _ => throw new BrowserException(Refusal.ActionUnsupported, "This is not built yet."),
+            };
+            return answer with { Step = BrowserToolHarness.NameOf(step) };
+        }
+        catch (StepFailed e) { return e.Answer with { Step = BrowserToolHarness.NameOf(step) }; }
+        catch (BrowserException e)
+        {
+            // What was sent may have been done, whatever went wrong then.
+            return Answer(step, actor?.Sent == true ? Effects.Unverifiable : Effects.Refused) with { Error = e.Error };
+        }
+    }
+
+    /// <summary>An alert has one answer, so it is given, and told. Whether it was one.</summary>
+    private async Task<bool> AlertAsync(BrowserTab tab, CancellationToken cancellationToken)
+    {
+        if (tab.Dialog is not { IsCompletedSuccessfully: true, Result: { Type: "alert" } alert }) return false;
+        await Actor(tab).AnswerAsync(true, null, cancellationToken).ConfigureAwait(false);
+        _notes.Add(new(NoteKinds.DialogAnswered, $"The page said: \"{alert.Message}\""));
+        return true;
+    }
+
+    /// <summary>Waits for what a step set off, and says what came of it. A tab that the page opened is gone to.</summary>
+    private async Task<PageOutcome> ComesAsync(PageActor actor, PageMark mark, PageFind? thing, CancellationToken cancellationToken, TimeSpan? answers = null)
+    {
+        await actor.SettleAsync(mark, cancellationToken, answers).ConfigureAwait(false);
+        var tab = conversation.Current!;
+        for (var i = 0; i < 5 && await AlertAsync(tab, cancellationToken).ConfigureAwait(false); i++) await actor.SettleAsync(mark, cancellationToken).ConfigureAwait(false);
+        var came = await actor.OutcomeAsync(mark, thing, cancellationToken).ConfigureAwait(false);
+        if (came.Opened is { } opened)
+        {
+            conversation.Current = opened;
+            _notes.Add(new(NoteKinds.TabOpened, $"The page opened {opened.Name}, and the steps go on there."));
+            try
+            {
+                await opened.UseAsync(cancellationToken).ConfigureAwait(false);
+                // Begun before we look, so what it loads is not counted from here.
+                await Actor(opened).SettleAsync(new([new(opened.Id)], opened.Moves.Started, Math.Max(0, opened.Moves.Documents - 1), opened.Moves.Places, opened.Moves.Ended, 0, new HashSet<string>(), System.Environment.TickCount64), cancellationToken).ConfigureAwait(false);
+            }
+            catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { /* its next step says so */ }
+        }
+        if (tab.Closed && conversation.Current is null) conversation.Current = conversation.Tabs.OrderBy(static t => t.Number).LastOrDefault();
+        return came;
+    }
+
+    private static JsonElement Json(JsonObject o) => JsonSerializer.SerializeToElement(o, BrowserJson.Default.JsonObject);
+    private static JsonElement Json(string s) => JsonSerializer.SerializeToElement(s, BrowserJson.Default.String);
+
+    // ------------------------------------------------------------------ navigate
+
+    private async Task<StepAnswer> NavigateAsync(PageActor actor, NavigateStep step, CancellationToken cancellationToken)
+    {
+        if (step.Size is { } size) await actor.ResizeAsync(size, cancellationToken).ConfigureAwait(false);
+        if (step.To is not { } to)
+        {
+            await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+            return new() { Effect = Effects.Confirmed };
+        }
+
+        var tab = conversation.Current!;
+        var (before, mark) = (tab.Seen?.Address, await actor.MarkAsync(null, cancellationToken).ConfigureAwait(false));
+        try
+        {
+            if (to is "back" or "forward" or "reload") await actor.GoAsync(to, cancellationToken).ConfigureAwait(false);
+            else await actor.NavigateAsync(to, cancellationToken).ConfigureAwait(false);
+        }
+        catch (BrowserException e) when (e.Refusal is Refusal.NavigationFailed) { throw new StepFailed(new() { Effect = Effects.SuspectedNoop, Error = e.Error }); }
+        catch (BrowserException e) when (e.Refusal is Refusal.NoHistoryEntry) { throw new StepFailed(new() { Effect = Effects.Refused, Error = e.Error }); }
+
+        // Firefox says nothing of a page that it had kept, so it is asked where it is.
+        for (var until = System.Environment.TickCount64 + 3000; to is "back" or "forward" && tab.Moves is var m && m.Documents == mark.Documents && m.Places == mark.Moves && System.Environment.TickCount64 < until;)
+        {
+            try { await actor.WhereAsync(cancellationToken).ConfigureAwait(false); } catch (BrowserException e) when (e.Refusal is not (Refusal.BrowserLost or Refusal.DialogOpen)) { }
+            if (tab.Seen?.Address != before) break;
+            await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        }
+
+        await actor.SettleAsync(mark, cancellationToken).ConfigureAwait(false);
+        await AlertAsync(tab, cancellationToken).ConfigureAwait(false);
+        var view = await actor.ReadAsync(200, cancellationToken).ConfigureAwait(false);
+        if (actor.NotOpened is { } why) throw new StepFailed(new() { Effect = Effects.SuspectedNoop, Error = (to is "back" or "forward" or "reload" ? new BrowserException(Refusal.NavigationFailed, "The page did not open.") : PageActor.Failed(to, why.Length > 0 ? why : "the browser shows an error")).Error });
+        var went = tab.Moves.Documents != mark.Documents || tab.Moves.Places != mark.Moves || tab.Seen?.Address != before;
+        if (!went && tab.Traffic.Look().Notes.FirstOrDefault(static n => n.Kind == NoteKinds.Download) is not null) return new() { Effect = Effects.Confirmed };
+        if (!went) throw new StepFailed(new() { Effect = Effects.Unverifiable, Error = new(Refusal.WaitTimeout.Token(), $"The page did not open within {BrowserTiming.Load.TotalSeconds:0} seconds.", "It may still come: look at the page.") });
+        if (view.Loading) _notes.Add(new(NoteKinds.StillLoading, "The page can be read and is still loading."));
+        return new() { Effect = Effects.Confirmed, Got = view.Status >= 400 ? Json(new JsonObject { ["status"] = view.Status }) : null };
+    }
+
+    private async Task<StepAnswer> CloseAsync(PageActor actor, CancellationToken cancellationToken)
+    {
+        var tab = conversation.Current!;
+        await actor.CloseAsync(cancellationToken).ConfigureAwait(false);
+        for (var i = 0; i < 100 && !tab.Closed; i++) await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+        conversation.Current = conversation.Tabs.FirstOrDefault(t => t.Id == tab.OpenedBy) ?? conversation.Tabs.OrderBy(static t => t.Number).LastOrDefault();
+        return new() { Effect = tab.Closed ? Effects.Confirmed : Effects.Unverifiable };
+    }
+
+    private async Task<StepAnswer> DialogAsync(BrowserTab current, AnswerDialogStep step, CancellationToken cancellationToken)
+    {
+        var tab = step.Tab is null ? conversation.Tabs.FirstOrDefault(static t => t.Dialog.IsCompletedSuccessfully) ?? current : current;
+        conversation.Current = tab;
+        var (actor, asked) = (Actor(tab), tab.Dialog);
+        var documents = tab.Moves.Documents;
+        await actor.AnswerAsync(step.Accept, step.Text, cancellationToken).ConfigureAwait(false);
+        var mark = await actor.MarkAsync(null, cancellationToken).ConfigureAwait(false);
+        await actor.SettleAsync(mark with { Documents = documents }, cancellationToken).ConfigureAwait(false);
+        return new() { Effect = Effects.Confirmed, Got = Json(asked.Result.Message) };
+    }
+
+    // ------------------------------------------------------------------ click
+
+    private static KeyModifiers Held(IReadOnlyList<string>? names, bool mac) => (names ?? []).Aggregate(KeyModifiers.None, (all, name) => all | (name.ToLowerInvariant() is var n && n == KeyChord.Primary
+        ? mac ? KeyModifiers.Meta : KeyModifiers.Ctrl : BrowserKeys.Modifiers.First(m => m.Name == n).Modifier));
+
+    private async Task<StepAnswer> ClickAsync(PageActor actor, ClickStep step, CancellationToken cancellationToken)
+    {
+        if (step.On.Capture is not null) throw new BrowserException(Refusal.CaptureNotFound, $"There is no picture {step.On.Capture}.");
+        var thing = await actor.ResolveAsync(step.On, "press", cancellationToken).ConfigureAwait(false);
+        return await PressAsync(actor, thing, step.Button ?? "left", step.Count, Held(step.Modifiers, step.Modifiers?.Any(static m => m.Equals(KeyChord.Primary, StringComparison.OrdinalIgnoreCase)) == true
+            && await actor.OnMacAsync(cancellationToken).ConfigureAwait(false)), step.On.Ref is not null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static readonly string[] Shows = ["checked", "expanded", "collapsed", "pressed", "selected"];
+
+    private async Task<StepAnswer> PressAsync(PageActor actor, PageFind thing, string button, int count, KeyModifiers held, bool strict, CancellationToken cancellationToken)
+    {
+        var at = await actor.ReadyAsync(thing, false, strict, cancellationToken).ConfigureAwait(false);
+        var before = at.Thing!;
+        if (before.Kind == "file") throw new BrowserException(Refusal.ActionUnsupported, $"{before.Said} opens a window of the system, which nobody can use here.") { Hint = "Give it files with fill." };
+        var mark = await actor.MarkAsync(thing.Place, cancellationToken).ConfigureAwait(false);
+        await actor.ClickAsync(at, button, count, held, cancellationToken).ConfigureAwait(false);
+        var came = await ComesAsync(actor, mark, thing, cancellationToken).ConfigureAwait(false);
+        var answer = new StepAnswer { On = before.On, Effect = Effects.Confirmed };
+
+        // Its own state says most: a box that was ticked, a menu that opened.
+        if (!came.Document && came.Dialog is null && Shows.Any(before.Is) | before.Kind == "check" && await HeldAsync(actor, thing, cancellationToken).ConfigureAwait(false) is { } now)
+        {
+            var got = new JsonObject();
+            foreach (var state in Shows.Where(s => now.Is(s) != before.Is(s) && s != "collapsed")) got[state] = now.Is(state);
+            if (got.Count > 0) return answer with { Got = Json(got) };
+            if (before.Kind == "check" && !(before.Radio && before.Is("checked")) && !came.Seen) return answer with { Effect = Effects.SuspectedNoop, Got = Json(new JsonObject { ["checked"] = now.Is("checked") }) };
+        }
+        if (came.Seen || came.Focus && before.Kind is "text") return answer;
+        return answer with { Effect = came.Looks > 0 || came.Requests > 0 ? Effects.Unverifiable : Effects.SuspectedNoop };
+    }
+
+    private static async Task<PageThing?> HeldAsync(PageActor actor, PageFind thing, CancellationToken cancellationToken)
+    {
+        try { return (await actor.HeldAsync(thing, null, cancellationToken).ConfigureAwait(false))?.What; }
+        catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { return null; }
+    }
+
+    // ------------------------------------------------------------------ fill
+
+    private async Task<StepAnswer> FillAsync(PageActor actor, FillStep step, CancellationToken cancellationToken)
+    {
+        List<(FormField Field, PageFind? Thing, StepAnswer Answer)> done = [];
+        foreach (var field in step.Fields)
+        {
+            if (done.Any(static d => d.Answer.Error is not null)) { done.Add((field, null, new() { On = field.On, Effect = Effects.NotRun })); continue; }
+            actor.Sent = false;
+            PageFind? thing = null;
+            StepAnswer answer;
+            try
+            {
+                thing = await actor.ResolveAsync(step.In is null || field.On.In is not null || field.On.Ref is not null ? field.On : field.On with { In = step.In }, field is CheckedField ? "tick" : "write", cancellationToken).ConfigureAwait(false);
+                answer = await FieldAsync(actor, thing, field, cancellationToken).ConfigureAwait(false);
+            }
+            catch (StepFailed e) { answer = e.Answer; }
+            catch (BrowserException e) { answer = new() { On = thing?.On ?? field.On, Effect = actor.Sent ? Effects.Unverifiable : Effects.Refused, Error = e.Error }; }
+            done.Add((field, thing, answer));
+        }
+
+        // One can change another, so all are looked at once more.
+        if (done.Count > 1)
+            for (var i = 0; i < done.Count; i++)
+                if (done[i] is { Answer: { Effect: Effects.Confirmed, Error: null } answer, Thing: { } thing, Field: ValueField { Value: var wanted } } && await AgainAsync(actor, thing, wanted, cancellationToken).ConfigureAwait(false) is { } other && answer.Got?.GetString() != other)
+                    done[i] = done[i] with { Answer = answer with { Got = Json(other) } };
+
+        var answers = done.Select(static d => d.Answer).ToArray();
+        var failed = answers.FirstOrDefault(static a => a.Error is not null);
+        var effect = answers.Length == 1 ? answers[0].Effect : failed is null ? answers.All(static a => a.Effect == Effects.Confirmed) ? Effects.Confirmed : answers.First(static a => a.Effect != Effects.Confirmed).Effect
+            : answers.All(static a => a.Effect is Effects.Refused or Effects.NotRun) ? Effects.Refused : Effects.Partial;
+        return new()
+        {
+            Effect = effect,
+            On = answers.Length == 1 ? answers[0].On : null,
+            Got = answers.Any(static a => a.Got is not null || a.Error is not null || a.Effect != Effects.Confirmed) ? JsonSerializer.SerializeToElement((IReadOnlyList<StepAnswer>)answers, BrowserJson.Default.IReadOnlyListStepAnswer) : null,
+            Error = failed?.Error,
+        };
+    }
+
+    private static async Task<string?> AgainAsync(PageActor actor, PageFind thing, string wanted, CancellationToken cancellationToken)
+    {
+        try { return await actor.HeldAsync(thing, wanted, cancellationToken).ConfigureAwait(false) is { Same: false, What: { Secret: false, Kind: "text" or "direct" } now } ? now.Value ?? "" : null; }
+        catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { return null; }
+    }
+
+    private async Task<StepAnswer> FieldAsync(PageActor actor, PageFind thing, FormField field, CancellationToken cancellationToken)
+    {
+        if (field is FilesField or SecretField) throw new BrowserException(Refusal.ActionUnsupported, $"{(field is FilesField ? "Files" : "Secrets")} cannot be filled in yet.");
+        var (now, _, _) = await actor.HeldAsync(thing, null, cancellationToken).ConfigureAwait(false) ?? throw new BrowserException(Refusal.StaleElement, $"{thing.Ref} is not on the page any more.");
+        switch (field)
+        {
+            case CheckedField { Checked: var wanted }:
+                if (now.Kind != "check") throw Cannot(now, "ticked", "Give value, or press it with click.");
+                // So already: nothing is sent, and a disabled one is no obstacle.
+                if (now.Is("checked") == wanted && !now.Is("indeterminate")) return new() { On = now.On, Effect = Effects.Confirmed };
+                if (now.Radio && !wanted) throw Cannot(now, "cleared by itself", "Choose another one of its group.");
+                var pressed = await PressAsync(actor, thing, "left", 1, KeyModifiers.None, field.On.Ref is not null, cancellationToken).ConfigureAwait(false);
+                // The page may have put a new one in its place.
+                var after = await HeldAsync(actor, thing, cancellationToken).ConfigureAwait(false);
+                if (after is null)
+                    try { after = await HeldAsync(actor, await actor.WhichAsync(new() { Role = now.Role, Name = now.Name }, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false); }
+                    catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { }
+                if (after is null) return pressed with { Effect = Effects.Unverifiable, Got = null };
+                return after.Is("checked") == wanted ? new() { On = after.On, Effect = Effects.Confirmed }
+                    : throw new StepFailed(new() { On = now.On, Effect = Effects.SuspectedNoop, Error = new(Refusal.NoChange.Token(), $"{now.Said} was pressed and is {(after.Is("checked") ? "still ticked" : "not ticked")}.") });
+
+            case ChosenField { Values: var many }:
+                if (now.Kind == "select") return await ChooseAsync(actor, thing, now, many, field.On.Ref is not null, cancellationToken).ConfigureAwait(false);
+                if (now.Kind != "list") throw Cannot(now, "given several values", "Give value.");
+                foreach (var one in many) await OwnListAsync(actor, thing, now, one, cancellationToken).ConfigureAwait(false);
+                return new() { On = now.On, Effect = Effects.Confirmed };
+
+            case ValueField { Value: var text }:
+                return now.Kind switch
+                {
+                    "select" => await ChooseAsync(actor, thing, now, [text], field.On.Ref is not null, cancellationToken).ConfigureAwait(false),
+                    "direct" => await DirectAsync(actor, thing, text, field.On.Ref is not null, cancellationToken).ConfigureAwait(false),
+                    "list" => await OwnListAsync(actor, thing, now, text, cancellationToken).ConfigureAwait(false),
+                    "check" => throw Cannot(now, "given a text", "Give \"checked\": true or false."),
+                    "file" => throw Cannot(now, "given a text", "Give files."),
+                    _ => await WriteAsync(actor, thing, text, field.On.Ref is not null, cancellationToken).ConfigureAwait(false),
+                };
+            default: throw new ArgumentOutOfRangeException(nameof(field));
+        }
+    }
+
+    /// <summary>A field that was filled in seldom waits for a server; suggestions do, and are looked for.</summary>
+    private static readonly TimeSpan Field = TimeSpan.FromMilliseconds(400);
+
+    private static BrowserException Cannot(PageThing thing, string what, string hint) => new(Refusal.ActionUnsupported, $"{thing.Said} cannot be {what}.") { Hint = hint };
+
+    private async Task<StepAnswer> DirectAsync(PageActor actor, PageFind thing, string value, bool strict, CancellationToken cancellationToken)
+    {
+        await actor.ReadyAsync(thing, false, strict, cancellationToken).ConfigureAwait(false);
+        var said = await actor.FieldAsync(thing, "set", new() { ["value"] = value }, cancellationToken).ConfigureAwait(false);
+        if (PageActor.Text(said, "no") is not null)
+        {
+            actor.Sent = false;
+            throw new BrowserException(Refusal.TextDropped, $"{thing.Ref} does not take \"{value}\".") { Hint = PageActor.Text(said, "range") is { } range ? $"It takes what is from {range}, written as {PageActor.Text(said, "form")}." : $"Write it as {PageActor.Text(said, "form")}." };
+        }
+        await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        var what = PageActor.ThingOf(said)!;
+        return new() { On = what.On, Effect = Effects.Confirmed, Got = what.Value is { } now && now != value ? Json(now) : null };
+    }
+
+    private async Task<StepAnswer> ChooseAsync(PageActor actor, PageFind thing, PageThing now, IReadOnlyList<string> values, bool strict, CancellationToken cancellationToken)
+    {
+        await actor.ReadyAsync(thing, false, strict, cancellationToken).ConfigureAwait(false);
+        var mark = await actor.MarkAsync(thing.Place, cancellationToken).ConfigureAwait(false);
+        var said = await actor.FieldAsync(thing, "choose", new() { ["values"] = new JsonArray([.. values.Select(static v => (JsonNode)v)]) }, cancellationToken).ConfigureAwait(false);
+        if (PageActor.Text(said, "no") is { } no)
+        {
+            actor.Sent = false;
+            var options = string.Join(", ", said.GetProperty("options").EnumerateArray().Select(static o => $"\"{o.GetString()}\""));
+            var (count, wanted) = (said.GetProperty("count").GetInt32(), PageActor.Text(said, "wanted"));
+            throw no switch
+            {
+                "single" => Cannot(now, "given several values", "It takes one."),
+                "several" => new BrowserException(Refusal.AmbiguousTarget, $"Several choices of {now.Said} fit: {options}.") { Hint = "Give all the words of one." },
+                "off" => new BrowserException(Refusal.ElementDisabled, $"\"{wanted}\" of {now.Said} cannot be chosen now."),
+                _ => new BrowserException(Refusal.OptionNotFound, $"{now.Said} has no \"{wanted}\". It has {options}{(count > 30 ? $" and {count - 30} more" : "")}."),
+            };
+        }
+        await ComesAsync(actor, mark, thing, cancellationToken, Field).ConfigureAwait(false);
+        var what = PageActor.ThingOf(said)!;
+        return new() { On = what.On, Effect = Effects.Confirmed, Got = values.Count == 1 && what.Value is { } chosen && chosen != values[0] ? Json(chosen) : null };
+    }
+
+    /// <summary>A list of the page's own: it is opened with a press when it is closed, and the choice is pressed.</summary>
+    private async Task<StepAnswer> OwnListAsync(PageActor actor, PageFind thing, PageThing now, string wanted, CancellationToken cancellationToken)
+    {
+        async Task<JsonElement> ListAsync() => await actor.FieldAsync(thing, "listed", new() { ["wanted"] = wanted }, cancellationToken).ConfigureAwait(false);
+        var list = await ListAsync().ConfigureAwait(false);
+        if (!list.GetProperty("open").GetBoolean())
+        {
+            await PressAsync(actor, thing, "left", 1, KeyModifiers.None, false, cancellationToken).ConfigureAwait(false);
+            for (var until = System.Environment.TickCount64 + 2000; ; await Task.Delay(50, cancellationToken).ConfigureAwait(false))
+            {
+                list = await ListAsync().ConfigureAwait(false);
+                if (list.TryGetProperty("one", out _) || System.Environment.TickCount64 > until) break;
+            }
+        }
+        if (!list.TryGetProperty("one", out var one))
+            throw new BrowserException(list.GetProperty("several").GetBoolean() ? Refusal.AmbiguousTarget : Refusal.OptionNotFound, !list.GetProperty("open").GetBoolean() ? $"{now.Said} opened no list."
+                : $"{(list.GetProperty("several").GetBoolean() ? $"Several choices fit \"{wanted}\"" : $"There is no \"{wanted}\"")} in the list of {now.Said}. It has {string.Join(", ", list.GetProperty("options").EnumerateArray().Select(static o => $"\"{o.GetString()}\""))}.")
+            { Things = PageActor.ThingsOf(list) };
+        if (one.GetProperty("off").GetBoolean()) throw new BrowserException(Refusal.ElementDisabled, $"\"{wanted}\" cannot be chosen now.");
+        var choice = await actor.WhichAsync(new() { Ref = PageActor.Text(one, "ref") }, cancellationToken).ConfigureAwait(false);
+        var pressed = await PressAsync(actor, choice, "left", 1, KeyModifiers.None, false, cancellationToken).ConfigureAwait(false);
+        return new() { On = now.On, Effect = pressed.Effect, Got = PageActor.Text(one, "name") is { } name && name != wanted ? Json(name) : null };
+    }
+
+    private async Task<StepAnswer> WriteAsync(PageActor actor, PageFind thing, string text, bool strict, CancellationToken cancellationToken)
+    {
+        await actor.ReadyAsync(thing, false, strict, cancellationToken).ConfigureAwait(false);
+        var mark = await actor.MarkAsync(thing.Place, cancellationToken).ConfigureAwait(false);
+        var (field, before) = await CursorAsync(actor, thing, true, cancellationToken).ConfigureAwait(false);
+        if (before.Line && text.AsSpan().ContainsAny('\n', '\r')) throw new BrowserException(Refusal.TextDropped, $"{before.Said} takes one line, and the text has several.") { Hint = "A line break there would send the form." };
+        if (text.Length > 0 || before.Value is not "" || before.Secret) await actor.WriteAsync(field.Place, text, cancellationToken).ConfigureAwait(false);
+        await ComesAsync(actor, mark, field, cancellationToken, Field).ConfigureAwait(false);
+        return await WrittenAsync(actor, field, before, text, text, true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gives a field the keyboard, and says which one got it: many open another one when they are used ("Where to?"), and the text goes there.
+    /// </summary>
+    private async Task<(PageFind Field, PageThing Before)> CursorAsync(PageActor actor, PageFind thing, bool all, CancellationToken cancellationToken)
+    {
+        var got = await actor.FocusAsync(thing, all, true, cancellationToken).ConfigureAwait(false);
+        if (!got.Takes)
+        {
+            // It takes no text itself. Used as a person does, it may open what does.
+            await PressAsync(actor, thing, "left", 1, KeyModifiers.None, false, cancellationToken).ConfigureAwait(false);
+            for (var i = 0; i < 10; i++)
+            {
+                if (await actor.KeyboardAsync(cancellationToken).ConfigureAwait(false) is { Takes: true } other) { await actor.PlaceAsync(other, all, cancellationToken).ConfigureAwait(false); got = other; break; }
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        if (!got.Takes || got.What is not { } what)
+            throw new BrowserException(Refusal.NotEditable, $"{(await HeldAsync(actor, thing, cancellationToken).ConfigureAwait(false))?.Said ?? thing.Ref} takes no text.") { Hint = "To press it, use click." };
+        return (new(what.Ref, what.Role, what.Name, null, null, null, 1, null, true, got.Place, []), what);
+    }
+
+    /// <summary>Whether the field holds what was written. A page may write it its own way, and then says what it holds.</summary>
+    private async Task<StepAnswer> WrittenAsync(PageActor actor, PageFind field, PageThing before, string text, string? wanted, bool fill, CancellationToken cancellationToken)
+    {
+        var answer = new StepAnswer { On = before.On, Effect = Effects.Confirmed };
+        (PageThing What, bool? Same, int Length)? held;
+        try { held = await actor.HeldAsync(field, wanted, cancellationToken).ConfigureAwait(false); }
+        catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { held = null; }
+        // It went with what was written, as a search field does that opens its results.
+        if (held is not var (now, same, length)) return answer with { Effect = Effects.Unverifiable };
+
+        if (fill && text.Length > 0 && before.Kind == "text")
+        {
+            var list = await actor.FieldAsync(field, "listed", [], cancellationToken).ConfigureAwait(false);
+            if (list.GetProperty("open").GetBoolean() && list.GetProperty("count").GetInt32() > 0 && (now.Role == "combobox" || list.GetProperty("expanded").GetBoolean()))
+                throw new StepFailed(answer with
+                {
+                    Effect = Effects.Partial, Got = now.Secret ? null : Json(now.Value ?? ""),
+                    Error = new(Refusal.SuggestionsOpen.Token(), $"{now.Said} holds the text and shows suggestions, and none is chosen.", "Press the one you mean. To send the text as it is, type with replace and keys enter.", PageActor.ThingsOf(list)),
+                });
+        }
+
+        if (same == true) return now.Refused is { } why ? answer with { Got = Json($"{(now.Secret ? "" : now.Value)} (the page says: {why})".TrimStart()) } : answer;
+        if (wanted is null) return answer with { Effect = now.Value != before.Value || now.Secret ? Effects.Confirmed : Effects.Unverifiable, Got = now.Secret || now.Value is null ? null : Json(Cut(now.Value)) };
+        if (now.Secret) return answer with { Effect = length > 0 ? Effects.Unverifiable : Effects.SuspectedNoop };
+        if (now.Value == before.Value || now.Value is null or "" && text.Length > 0)
+            throw new StepFailed(answer with { Effect = Effects.SuspectedNoop, Got = Json(Cut(now.Value ?? "")), Error = new(Refusal.NoChange.Token(), $"{now.Said} did not take the text. It holds \"{Cut(now.Value ?? "")}\".") });
+        return answer with { Got = Json(Cut(now.Value)) };
+
+        static string Cut(string s) => s.Length > 300 ? s[..300] + "…" : s;
+    }
+
+    // ------------------------------------------------------------------ type
+
+    private async Task<StepAnswer> TypeAsync(PageActor actor, TypeStep step, CancellationToken cancellationToken)
+    {
+        PageFind? field = null;
+        PageThing? before = null;
+        if (step.On is { } on)
+        {
+            var thing = await actor.ResolveAsync(on, "write", cancellationToken).ConfigureAwait(false);
+            await actor.ReadyAsync(thing, false, on.Ref is not null, cancellationToken).ConfigureAwait(false);
+            if (step.Text is not null) (field, before) = await CursorAsync(actor, thing, step.Replace, cancellationToken).ConfigureAwait(false);
+            else
+            {
+                var got = await actor.FocusAsync(thing, false, false, cancellationToken).ConfigureAwait(false);
+                if (!got.Same) throw new BrowserException(Refusal.FocusUnproven, $"{got.What?.Said ?? thing.Ref} does not take the keyboard.") { Hint = "Press it with click, and give keys without on." };
+                (field, before) = (thing, got.What);
+            }
+        }
+        else if (await actor.KeyboardAsync(cancellationToken).ConfigureAwait(false) is { What: { } has } keyboard)
+        {
+            if (step.Text is not null && !keyboard.Takes) throw new BrowserException(Refusal.NotEditable, $"{has.Said} has the keyboard and takes no text.") { Hint = "Say with on where the text goes." };
+            (field, before) = (new(has.Ref, has.Role, has.Name, null, null, null, 1, null, true, keyboard.Place, []), has);
+        }
+        else if (step.Text is not null) throw new BrowserException(Refusal.FocusUnproven, "Nothing on the page has the keyboard.") { Hint = "Say with on where the text goes." };
+
+        var mark = await actor.MarkAsync(field?.Place, cancellationToken).ConfigureAwait(false);
+        StepAnswer? written = null;
+        if (step.Text is { } text)
+        {
+            if (text.Length > 0 || step.Replace) await actor.WriteAsync(field!.Place, text, cancellationToken).ConfigureAwait(false);
+            if (step.Keys is not null)
+            {
+                // Before the keys go: what comes of them can take the field away.
+                await actor.SettleAsync(mark, cancellationToken).ConfigureAwait(false);
+                written = await WrittenAsync(actor, field!, before!, text, Wanted(), false, cancellationToken).ConfigureAwait(false);
+                mark = await actor.MarkAsync(field!.Place, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (step.Keys is { } keys)
+            await actor.ChordAsync(field?.Place ?? new(conversation.Current!.Id), KeyChord.Parse(keys), await actor.OnMacAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        var came = await ComesAsync(actor, mark, field, cancellationToken).ConfigureAwait(false);
+        if (step.Keys is null) return came.Document || came.Dialog is not null ? new() { On = before!.On, Effect = Effects.Confirmed } : await WrittenAsync(actor, field!, before!, step.Text!, Wanted(), false, cancellationToken).ConfigureAwait(false);
+
+        var changed = came.Seen || came.Focus || written is null && before is not null && field is not null && await HeldAsync(actor, field, cancellationToken).ConfigureAwait(false) is { } after && (after.Value != before.Value || !after.States.SequenceEqual(before.States));
+        return new() { On = before?.On, Got = written?.Got, Effect = changed ? Effects.Confirmed : came.Looks > 0 || came.Requests > 0 || came.Dialog is not null ? Effects.Unverifiable : Effects.SuspectedNoop };
+
+        // With on the cursor was put at the end; without it nobody knows where it was.
+        string? Wanted() => step.Replace ? step.Text : step.On is not null ? (before!.Value ?? "") + step.Text : before!.Value is null or "" ? step.Text : null;
+    }
+
+    // ------------------------------------------------------------------ send
+
+    private async Task<StepAnswer> SendAsync(PageActor actor, RawStep step, CancellationToken cancellationToken)
+    {
+        var parameters = await RawCommands.PrepareAsync(conversation, actor, step, options.Allowed, cancellationToken).ConfigureAwait(false);
+        var mark = await actor.MarkAsync(null, cancellationToken).ConfigureAwait(false);
+        JsonElement answer;
+        try { answer = await actor.RawAsync(step.Method, parameters, cancellationToken).ConfigureAwait(false); }
+        catch (BrowserException e) when (e.Refusal == Refusal.BrowserError) { throw new StepFailed(new() { Effect = Effects.Refused, Error = e.Error }); }
+        await ComesAsync(actor, mark, null, cancellationToken).ConfigureAwait(false);
+        return new() { Effect = Effects.Unverifiable, Got = RawCommands.Shown(answer, _notes) };
+    }
+}

@@ -37,13 +37,14 @@ access:
   classes:
     page:        { default: allow, means: "Read and operate the conversation's own tabs." }
     capture:     { default: allow, means: "Pictures and prints of them." }
-    network:     { default: ask,   means: "Read or change what a page sends and receives." }
+    scripts:     { default: deny,  means: "Run code of the agent's in a page, or put some there." }
+    network:     { default: deny,  means: "Read or change what a page sends and receives." }
     files:       { default: deny,  means: "Give a page a file, or let it save one." }
     credentials: { default: deny,  means: "Cookies, stored site data, passwords, passkeys, wallets." }
     browser:     { default: deny,  means: "Anything beyond the conversation's own tabs: other contexts, windows, extensions, certificates, the browser itself." }
     internals:   { default: deny,  means: "Debugger, profiler, memory, simulated devices." }
   rules:
-    - "ask is deny until the permission layer can ask."
+    - "Everything that runs code has the class scripts: the step, and every raw command that takes code or a page's source, in which code can be. The validator looks for more."
     - "Of a domain or module only the commands under except have another class than its default. A command in neither list has none and is refused (unknown_command)."
     - "file:, chrome:, about: (but about:blank), view-source:, javascript: and extension addresses are refused in every command that takes an address."
     - "evaluate, and any command that runs a script, reads what the page's own script can: document.cookie, stored site data, what was typed. credentials being denied stops the commands that read more than that, HttpOnly cookies and other sites' among them. It is no wall around the page's own."
@@ -534,7 +535,7 @@ actions:
     note: "BiDi's context is the one dialog_opened named: it can be a frame. Only this step runs while a dialog is open; any other is refused as dialog_open, with what the dialog says."
   evaluate:
     takes: { code: "JavaScript. Its last value comes back." }
-    access: page
+    access: scripts
     proof: { proof: none, note: "Its value is the answer. What changed is shown as after every step." }
     cdp:
       steps:
@@ -831,6 +832,7 @@ raw:
     note: "Fetch.enable and network.addIntercept stop requests, which wait for somebody to answer each; there is no event for that here yet."
   parameters:   # a value that makes a command more than its class
     - { command: Page.createIsolatedWorld, parameter: grantUniveralAccess, class: browser, why: "Switches off the wall between sites for that world. The misspelling is Chrome's." }
+    - { command: Page.reload, parameter: scriptToEvaluateOnLoad, class: scripts, why: "It is code." }
     - { command: Page.startScreenRecording, parameter: captureArea, class: browser, why: "Can be the whole window." }
   scope:   # BiDi. A command that can be sent without saying where acts on every conversation. Those that must name a context need no row
     contexts:       # the conversation's own are filled in, or checked: contexts, userContexts, context, root
@@ -863,7 +865,7 @@ raw:
     DeviceAccess: browser
     DeviceOrientation: page
     DigitalCredentials: credentials
-    DOM: { default: page, except: { files: [setFileInputFiles, getFileInfo] } }
+    DOM: { default: page, except: { files: [setFileInputFiles, getFileInfo], scripts: [setOuterHTML, setAttributeValue, setAttributesAsText] } }   # onclick and the like are code
     DOMDebugger: internals
     DOMSnapshot: page
     DOMStorage: credentials
@@ -893,6 +895,7 @@ raw:
     Page:
       default: page
       except:
+        scripts: [addScriptToEvaluateOnLoad, addScriptToEvaluateOnNewDocument, removeScriptToEvaluateOnLoad, removeScriptToEvaluateOnNewDocument, setDocumentContent]
         files: [setDownloadBehavior, handleFileChooser, setInterceptFileChooserDialog]
         capture: [captureScreenshot, captureSnapshot, printToPDF, startScreencast, stopScreencast, screencastFrameAck, startScreenRecording, stopScreenRecording]
         credentials: [deleteCookie, setSPCTransactionMode]
@@ -904,7 +907,7 @@ raw:
     Preload: page
     Profiler: internals
     PWA: browser
-    Runtime: page
+    Runtime: scripts
     Schema: internals
     Security: { default: browser, except: { page: [enable, disable] } }
     ServiceWorker: internals
@@ -927,7 +930,7 @@ raw:
     input: { default: page, except: { files: [setFiles] } }
     network: network
     permissions: browser
-    script: page
+    script: { default: scripts, except: { page: [getRealms] } }
     session: browser
     storage: credentials
     userAgentClientHints: page

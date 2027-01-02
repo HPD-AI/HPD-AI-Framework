@@ -164,17 +164,21 @@ internal sealed class BrowserHub
                     Attached(m.Params.GetProperty("targetInfo"), Text("sessionId")!, m.Session);
                     break;
                 case BrowserEvent.TabOpened when Client.Protocol == BrowserProtocol.Bidi && Text("parent") is null:
-                    Added(new(Text("context")!, null), Text("userContext"));
+                    Added(new(Text("context")!, null) { OpenedBy = Text("originalOpener") }, Text("userContext"));
                     break;
                 case BrowserEvent.TabOpened when Client.Protocol == BrowserProtocol.Bidi && Text("parent") is { } around:
                     _parents[Text("context")!] = around;
                     break;
                 case BrowserEvent.TabClosed when Client.Protocol == BrowserProtocol.Bidi && _parents.TryRemove(Text("context")!, out _): break;
                 case BrowserEvent.DialogOpened when Whose() is { } asks:
-                    asks.Asks(new(Text("type") ?? "alert", Text("message") ?? "", Text("defaultPrompt") ?? Text("defaultValue")));
+                    asks.Asks(new(Text("type") ?? "alert", Text("message") ?? "", Text("defaultPrompt") ?? Text("defaultValue")) { Frame = Text("context") });
                     break;
                 case BrowserEvent.DialogClosed when Whose() is { } answered:
                     answered.Asks(null);
+                    break;
+                case BrowserEvent.NavigationStarted or BrowserEvent.DocumentChanged or BrowserEvent.PlaceChanged or BrowserEvent.NavigationFailed or BrowserEvent.NavigationAborted or BrowserEvent.Readable or BrowserEvent.Loaded
+                    when Tab(Text("frameId") ?? Frame() ?? "") is { } moving:
+                    Goes(moving.Moves, kind, m.Params);
                     break;
                 case BrowserEvent.Request or BrowserEvent.Response or BrowserEvent.RequestFailed when Whose() is { } asked:
                     Heard(asked.Traffic, kind, m.Params);
@@ -195,6 +199,40 @@ internal sealed class BrowserHub
         }
     }
 
+    /// <summary>Sends the steps one after the other without waiting for their answers, and then waits for all.</summary>
+    private sealed class AtOnce(BrowserHub hub) : BrowserSteps(hub)
+    {
+        private readonly List<Task> _answers = [];
+
+        public new async Task RunAsync(SessionWork work, StepValues values, CancellationToken cancellationToken)
+        {
+            await base.RunAsync(work, values, cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(_answers).ConfigureAwait(false);
+        }
+
+        public override Task SendAsync(SendStep step, ReadOnlyMemory<byte> parameters, StepValues values, CancellationToken cancellationToken)
+        {
+            _answers.Add(Hub.Client.SendAsync(step.Method, parameters, (string?)values["session"], cancellationToken: cancellationToken));
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void Goes(PageMoves moves, BrowserEvent kind, JsonElement said)
+    {
+        string? Word(string name) => said.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        switch (kind)
+        {
+            // Within the document it goes nowhere.
+            case BrowserEvent.NavigationStarted when Word("navigationType")?.Contains("ameDocument", StringComparison.Ordinal) != true: moves.Sets(); break;
+            case BrowserEvent.DocumentChanged: moves.Arrives(); break;
+            case BrowserEvent.PlaceChanged: moves.Turns(); break;
+            // CDP says each of these with one event and a word in it.
+            case BrowserEvent.NavigationFailed when !said.TryGetProperty("frame", out _): case BrowserEvent.NavigationAborted: moves.Fails(); break;
+            case BrowserEvent.Readable when Word("name") is null or "DOMContentLoaded": moves.CanBeRead(); break;
+            case BrowserEvent.Loaded when Word("name") is null or "load": moves.HasLoaded(); break;
+        }
+    }
+
     private static void Heard(PageTraffic traffic, BrowserEvent kind, JsonElement said)
     {
         // CDP has the id beside the request, BiDi in it.
@@ -212,7 +250,7 @@ internal sealed class BrowserHub
     {
         var (id, type) = (target.GetProperty("targetId").GetString()!, target.GetProperty("type").GetString()!);
         BrowserTab? tab = null;
-        if (type == "page") Added(tab = new(id, session), target.TryGetProperty("browserContextId", out var context) ? context.GetString() : null);
+        if (type == "page") Added(tab = new(id, session) { OpenedBy = target.TryGetProperty("openerId", out var opener) ? opener.GetString() : null }, target.TryGetProperty("browserContextId", out var context) ? context.GetString() : null);
         else if (from is not null && _sessions.TryGetValue(from, out var parent) && type == "iframe") parent.Frames[session] = id;
         if (tab is not null) _sessions[session] = tab;
         else if (from is not null && _sessions.TryGetValue(from, out var owner)) _sessions[session] = owner;
@@ -231,11 +269,17 @@ internal sealed class BrowserHub
     {
         try
         {
-            await new BrowserSteps(this).RunAsync(SessionWork.PrepareTab, new() { ["session"] = session, ["type"] = type }, default).ConfigureAwait(false);
+            // All at once: a tab that a page opened answers the first only when the last has let it go.
+            await new AtOnce(this).RunAsync(SessionWork.PrepareTab, new() { ["session"] = session, ["type"] = type }, default).ConfigureAwait(false);
             tab?.Ready(null);
         }
         // A worker can end before it is let go. A tab says it to whoever wants to use it.
-        catch (Exception e) { tab?.Ready(e); }
+        catch (Exception e)
+        {
+            tab?.Ready(e);
+            // Nobody can use it, so nobody is sent there.
+            if (tab is not null && Client.End is null) Remove(tab, "it never answered");
+        }
     }
 }
 
@@ -261,6 +305,10 @@ internal sealed class BrowserTab(string id, string? session)
     public bool Closed => _gone is not null;
 
     public PageTraffic Traffic { get; } = new();
+    public PageMoves Moves { get; } = new();
+
+    /// <summary>The tab whose page opened it; null when nobody's did, or the browser does not say.</summary>
+    public string? OpenedBy { get; init; }
 
     /// <summary>Where it was when it was last read.</summary>
     public PageState? Seen { get; set; }
@@ -362,6 +410,14 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public IReadOnlyList<BrowserTab> Tabs => [.. _tabs.Values.Where(static t => !t.Closed)];
 
     private int _named;
+
+    /// <summary>Whether the browser runs on a Mac; null until somebody asked.</summary>
+    public bool? Mac { get; set; }
+
+    /// <summary>One call acts at a time.</summary>
+    public SemaphoreSlim Acting { get; } = new(1, 1);
+
+    public ReplyStore Replies { get; } = new();
 
     /// <summary>The tab that was last worked in.</summary>
     public BrowserTab? Current { get => field is { Closed: false } tab ? tab : null; set; }
