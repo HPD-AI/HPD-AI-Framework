@@ -503,6 +503,15 @@ public interface IRtpSenderObserver
     void SendingStopping();
 
     /// <summary>
+    /// Called when the transport lets RTP leave again after holding it (<see cref="RtpTransport.SetMediaHeld"/>), before the
+    /// sender can send: the peer lacks what came before, so a video sender's owner makes its next frame a keyframe. The default
+    /// does nothing.
+    /// </summary>
+    void SendingReleased()
+    {
+    }
+
+    /// <summary>
     /// Called when the peer asked the sender for a key frame (RTCP PLI, RFC 4585 section 6.3.1, or FIR, RFC 5104 section 4.3.1) and the request is
     /// to be served: the sender's owner makes its encoder produce one. Each encoding is asked for by itself. A PLI that arrives while a key frame of
     /// the encoding is queued, or within 500 ms or a round trip after it left, is dropped; a FIR with a new sequence number, which RFC 5104 section

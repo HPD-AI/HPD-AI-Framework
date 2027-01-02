@@ -113,7 +113,8 @@ internal sealed class LiveKitFrontEnd(LiveKitRooms rooms, LiveKitDialer? dialer)
     public string Name => Rooms.RouteName;
 
     /// <inheritdoc />
-    public CallMediaKinds Media => CallMediaKinds.Audio;
+    public CallMediaKinds Media =>
+        Rooms.Options.Calls.Video is null ? CallMediaKinds.Audio : CallMediaKinds.Audio | CallMediaKinds.Video;
 
     public IReadOnlyList<ICallDialer> Dialers => dialers;
 

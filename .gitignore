@@ -98,3 +98,11 @@ dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/help
 
 # Built by dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh
 dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/helpers/
+
+# Built for the packages by dotnet/HPD-Environment.Framework/eng/build-session-launcher.sh and build-hpd-vz.sh
+dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/programs/
+dotnet/HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/programs/
+
+# What RealTools/windows-containers.ps1 writes
+/.hpd-work/
+/hpd-result.txt

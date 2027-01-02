@@ -6,6 +6,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerRootMarkers(".git")]
 [LanguageServerExecutable("bash-language-server")]
 [LanguageServerArguments("start")]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class BashLanguageServer;
 
 /// <summary>Provides Lua language intelligence.</summary>
@@ -14,6 +15,8 @@ public sealed class BashLanguageServer;
 [LanguageServerLanguageIds(".lua", "lua")]
 [LanguageServerRootMarkers(".luarc.json", ".luarc.jsonc", ".luacheckrc", ".stylua.toml", "stylua.toml")]
 [LanguageServerExecutable("lua-language-server")]
+// Otherwise it writes both into the folder it is installed in.
+[LanguageServerArguments("--logpath={temporary}/hpd-lua/log", "--metapath={temporary}/hpd-lua/meta")]
 public sealed class LuaLanguageServer;
 
 /// <summary>Provides Terraform language intelligence.</summary>
@@ -82,7 +85,8 @@ public sealed class SourceKitLanguageServer;
 [LanguageServerLanguageIds(".dart", "dart")]
 [LanguageServerRootMarkers("pubspec.yaml", "pubspec.lock")]
 [LanguageServerExecutable("dart")]
-[LanguageServerArguments("language-server", "--protocol=lsp")]
+// Otherwise it does not start where it cannot write into the home folder what it keeps for that.
+[LanguageServerArguments("--suppress-analytics", "language-server", "--protocol=lsp")]
 public sealed class DartLanguageServer;
 
 /// <summary>Provides Vim script language intelligence.</summary>
@@ -92,6 +96,7 @@ public sealed class DartLanguageServer;
 [LanguageServerRootMarkers(".git")]
 [LanguageServerExecutable("vim-language-server")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class VimLanguageServer;
 
 /// <summary>Provides TLA+ language intelligence.</summary>

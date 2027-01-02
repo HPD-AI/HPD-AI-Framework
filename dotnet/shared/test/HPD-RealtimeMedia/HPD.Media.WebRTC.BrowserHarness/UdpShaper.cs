@@ -1,6 +1,7 @@
 // The network of the acceptance paths: a UDP relay between the browser and HPD, which the call's candidates point to. Each
 // direction is one link: seeded random loss, then a bottleneck of so many bits of IP bytes a second (IPv4 and UDP headers
-// counted) with a 300 ms drop-tail queue, then a fixed delay. ShaperTest measures it without WebRTC.
+// counted) with a 300 ms drop-tail queue, then a fixed delay. ShaperTest measures it without WebRTC. A cut link is a network
+// that is gone: it takes every datagram and delivers none.
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -31,6 +32,8 @@ internal sealed class Link(LinkSettings settings, int direction)
     private long order;
     private long offered, offeredBytes, lossDropped, queueDropped, delivered, deliveredBytes;
     private double latest;
+    private long cutDropped;
+    private bool cut;
     private bool closed;
 
     public Link(LinkSettings settings, int direction, bool start)
@@ -40,6 +43,23 @@ internal sealed class Link(LinkSettings settings, int direction)
         {
             thread = new Thread(Deliver) { IsBackground = true, Name = "shaper" };
             thread.Start();
+        }
+    }
+
+    /// <summary>Drops everything, also what already waits, until it is set back.</summary>
+    public bool Cut
+    {
+        set
+        {
+            lock (gate)
+            {
+                cut = value;
+                if (value)
+                {
+                    cutDropped += waiting.Count;
+                    waiting.Clear();
+                }
+            }
         }
     }
 
@@ -67,6 +87,12 @@ internal sealed class Link(LinkSettings settings, int direction)
 
             offeredBuckets[bucket] += bytes;
             packetBuckets[bucket]++;
+            if (cut)
+            {
+                cutDropped++;
+                return;
+            }
+
             if (settings.Loss > 0 && random.NextDouble() < settings.Loss)
             {
                 lossDropped++;
@@ -149,6 +175,7 @@ internal sealed class Link(LinkSettings settings, int direction)
                 offeredBytes,
                 lossDropped,
                 queueDropped,
+                cutDropped,
                 queueDroppedAtSeconds = queueDroppedAt.ToArray(),
                 delivered,
                 deliveredBytes,
@@ -188,6 +215,16 @@ internal sealed class Relay : IDisposable
     public IPEndPoint EndPoint => (IPEndPoint)front.LocalEndPoint!;
 
     public void Target(IPEndPoint target) => server = target;
+
+    /// <summary>Drops everything both ways until it is set back.</summary>
+    public bool Cut
+    {
+        set
+        {
+            up.Cut = value;
+            down.Cut = value;
+        }
+    }
 
     public object Status() => new { settings = Settings, up = up.Status(), down = down.Status() };
 

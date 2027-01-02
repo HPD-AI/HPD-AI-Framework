@@ -619,7 +619,7 @@ public sealed class CallPictureTests
     }
 
     /// <summary>An outbound path that queues what is written and sends a packet when told to, as a pacer does.</summary>
-    private sealed class PacedSink : IClearableAudioSink, IAudioPlaybackTracker
+    internal sealed class PacedSink : IClearableAudioSink, IAudioPlaybackTracker
     {
         private readonly object gate = new();
         private IAudioPlaybackObserver? observer;

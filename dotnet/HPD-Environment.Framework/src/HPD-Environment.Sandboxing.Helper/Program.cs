@@ -7,7 +7,10 @@ try
     switch (args)
     {
         case ["serve", var socket]:
-            await ServeAsync(socket);
+            await ServeAsync(socket, project: null);
+            return 0;
+        case ["serve", var socket, var project]:
+            await ServeAsync(socket, project);
             return 0;
         case ["unpack", var folder]:
             await using (var input = Console.OpenStandardInput())
@@ -16,7 +19,7 @@ try
             await using (var output = Console.OpenStandardOutput())
                 return Report(await FolderArchive.WriteAsync(folder, output));
         default:
-            Console.Error.WriteLine("Usage: hpd-sandbox-helper serve SOCKET | unpack FOLDER < TAR | pack FOLDER > TAR");
+            Console.Error.WriteLine("Usage: hpd-sandbox-helper serve SOCKET [PROJECT] | unpack FOLDER < TAR | pack FOLDER > TAR");
             return 2;
     }
 }
@@ -33,7 +36,7 @@ static int Report(IReadOnlyList<string> leftOut)
     return leftOut.Count == 0 ? 0 : 1;
 }
 
-static async Task ServeAsync(string socket)
+static async Task ServeAsync(string socket, string? project)
 {
     using var stopping = new CancellationTokenSource();
     using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
@@ -41,7 +44,7 @@ static async Task ServeAsync(string socket)
     // As the container's first process it inherits what sandboxes leave behind. It has no children of its own to wait for.
     LinuxProcess.LetChildrenGo();
 
-    await using var server = new SandboxHelperServer(AppContext.BaseDirectory);
+    await using var server = new SandboxHelperServer(AppContext.BaseDirectory, project);
     await server.ServeAsync(socket, stopping.Token);
 
     void Stop(PosixSignalContext signal)

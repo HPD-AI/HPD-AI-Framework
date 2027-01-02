@@ -13,6 +13,7 @@ using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
+using Xunit.Abstractions;
 
 namespace HPD.Audio.Rtp.Tests.Pipeline;
 
@@ -22,7 +23,7 @@ namespace HPD.Audio.Rtp.Tests.Pipeline;
 /// the exact sent position, and the timeline survives session replacement. Two plain-RTP sessions over loopback UDP;
 /// every packet sent arrives, so the peer's count checks the sender's.
 /// </summary>
-public sealed class RtpPlaybackProgressTests
+public sealed class RtpPlaybackProgressTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(20);
@@ -75,6 +76,61 @@ public sealed class RtpPlaybackProgressTests
         await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets >= packets + 10);
         tracker.GetPlaybackPosition(out played, out _);
         Assert.Equal(TimeSpan.FromMilliseconds(30), played);
+    }
+
+    /// <summary>
+    /// After a stall too long to catch up, the sound goes on later than before with no gap in its timestamps: the peer is told at once, as by the
+    /// report before the stall it would play a picture out of step by the stall, for seconds.
+    /// </summary>
+    [Fact]
+    public async Task AStallTheScheduleMovesFor_IsReportedToThePeerAtOnce()
+    {
+        var clock = new JumpingClock();
+        await using var pair = await Pair.StartAsync(paced: true, senderClock: clock, rtcpInterval: TimeSpan.FromMinutes(5));
+        for (int i = 0; i < 100; i++)
+        {
+            Assert.True(pair.Sender.OutboundAudio!.TryWrite(Tone(i)));
+        }
+
+        await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets >= 10);
+        Assert.Equal(0, pair.Peer.ReceivedRtcpPackets);
+
+        clock.Jump(TimeSpan.FromMilliseconds(200));
+        await WaitUntilAsync(() => pair.Peer.ReceivedRtcpPackets == 1);
+        Assert.True(pair.Peer.ReceivedRtpPackets < 100, "The report came only after the sound.");
+    }
+
+    /// <summary>A browser's sound comes in unevenly. Idle fill closes the first hole, and that gives the time the next late frame needs.</summary>
+    [Fact]
+    public async Task IdleFill_LeavesOneHoleInUnevenAudio_NotOneForEveryLateFrame()
+    {
+        var heard = new QuietCounter();
+        await using var pair = await Pair.StartAsync(paced: true, idleFill: RtpIdleFill.Silence, peerHears: heard);
+        IAudioPlaybackTracker tracker = pair.Tracker;
+        long started = Stopwatch.GetTimestamp();
+        for (int i = 0; i < 200; i++)
+        {
+            // Every fifth frame is 15 ms late, more than a packet may be before the fill takes its slot.
+            double at = (i * 20) + (i % 5 == 4 ? 15 : 0);
+            while (Stopwatch.GetElapsedTime(started).TotalMilliseconds < at)
+            {
+                await Task.Delay(1);
+            }
+
+            Assert.True(pair.Sender.OutboundAudio!.TryWrite(Tone(i)));
+        }
+
+        await WaitUntilAsync(() =>
+        {
+            tracker.GetPlaybackPosition(out TimeSpan played, out TimeSpan written);
+            return played == written;
+        });
+        await WaitUntilAsync(() => heard.Loud >= 199);
+        int holes = heard.QuietBetweenLoud;
+        output.WriteLine($"{holes} packets of silence within 200 frames, 40 of them late.");
+
+        // One for the lateness, and a few for a machine that stalls; it was one for each late frame.
+        Assert.InRange(holes, 0, 8);
     }
 
     [Fact]
@@ -401,20 +457,58 @@ public sealed class RtpPlaybackProgressTests
     {
         public PlaybackRtpCall()
             : base("rtp-playback", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
-            CreateAudioEndpoints(Pcm8k, canReceive: true, canSend: true);
+            Voice.Route.CreateEndpoints(Pcm8k, canReceive: true, canSend: true);
 
         public void Attach(MediaSession session)
         {
             SetTransport(session.Transport);
-            SetPipeline(session.Pipeline);
+            Voice.SetPipeline(session.Pipeline);
         }
 
-        public void Open() => OpenOutbound();
+        public void Open() => Voice.Route.OpenOutbound();
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
     }
 
     /// <summary>Two plain-RTP sessions over loopback UDP: the sender under test and the peer that counts what arrives.</summary>
+    // The machine's clock, which jumps when told: to the sender, the time in between is one in which it did not run.
+    private sealed class JumpingClock : TimeProvider
+    {
+        private long jumped;
+
+        public override long GetTimestamp() => TimeProvider.System.GetTimestamp() + Interlocked.Read(ref jumped);
+
+        public void Jump(TimeSpan by) => Interlocked.Add(ref jumped, (long)(by.TotalSeconds * TimestampFrequency));
+    }
+
+    private sealed class QuietCounter : IAudioFrameViewSink
+    {
+        private int quiet;
+        private int loud;
+        private int between;
+
+        public int Loud => Volatile.Read(ref loud);
+
+        public int QuietBetweenLoud => Volatile.Read(ref between);
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            if (System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(frame.Data).ContainsAnyExceptInRange((short)-500, (short)500))
+            {
+                // Silence before the first sound and after the last is not a hole.
+                between += loud > 0 ? quiet : 0;
+                quiet = 0;
+                Volatile.Write(ref loud, loud + 1);
+            }
+            else
+            {
+                quiet++;
+            }
+
+            return true;
+        }
+    }
+
     private sealed class Pair : IAsyncDisposable
     {
         private readonly IDatagramPath senderPath;
@@ -434,7 +528,7 @@ public sealed class RtpPlaybackProgressTests
 
         public IAudioPlaybackTracker Tracker => Assert.IsAssignableFrom<IAudioPlaybackTracker>(Sender.OutboundAudio);
 
-        public static async Task<Pair> StartAsync(bool paced, RtpIdleFill idleFill = RtpIdleFill.None, RtpAudioCodec? codec = null, IAudioFrameViewSink? peerHears = null)
+        public static async Task<Pair> StartAsync(bool paced, RtpIdleFill idleFill = RtpIdleFill.None, RtpAudioCodec? codec = null, IAudioFrameViewSink? peerHears = null, TimeProvider? senderClock = null, TimeSpan? rtcpInterval = null)
         {
             codec ??= RtpAudioCodec.Pcmu();
             var left = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -457,7 +551,8 @@ public sealed class RtpPlaybackProgressTests
                 Keying = RtpKeying.None,
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine([codec]),
-                RtcpInterval = TimeSpan.FromMilliseconds(500),
+                RtcpInterval = rtcpInterval ?? TimeSpan.FromMilliseconds(500),
+                TimeProvider = sender && senderClock is not null ? senderClock : TimeProvider.System,
                 Scheduling = sender && paced ? new AudioSendScheduling() : null,
                 IdleFill = sender ? idleFill : RtpIdleFill.None,
                 SendPacketTime = TimeSpan.FromMilliseconds(20),

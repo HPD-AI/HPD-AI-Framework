@@ -36,8 +36,6 @@ public sealed record SessionRunResult(int? ExitCode, int? Signal, string Output,
 /// </summary>
 public static class SessionAccounts
 {
-    private const string SetupFix = "run: hpd-session-launcher setup --account {0}";
-
     /// <summary>
     /// Checks an account from the outside and through its launcher: it exists and is not this user; its launcher is
     /// installed and answers this user; its session is a GUI session and not the one on the console; every other
@@ -48,7 +46,7 @@ public static class SessionAccounts
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(account);
         var checks = new List<SessionAccountCheck>();
-        var fix = string.Format(System.Globalization.CultureInfo.InvariantCulture, SetupFix, account);
+        var fix = $"run: {Sandboxing.PackagedProgram.Command("hpd-session-launcher")} setup --account {account}";
         if (!OperatingSystem.IsMacOS())
         {
             checks.Add(new("platform", false, "session accounts are macOS only", "use a desktop unit on Linux or Windows"));

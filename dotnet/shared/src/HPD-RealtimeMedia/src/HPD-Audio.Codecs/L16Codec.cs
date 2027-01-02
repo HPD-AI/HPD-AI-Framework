@@ -444,7 +444,7 @@ public sealed class L16CodecFactory : IAudioCodecFactory
     }
 
     /// <inheritdoc />
-    public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+    public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder)
     {
         if (L16Codec.IsUsablePcmFormat(inputFormat) &&
             L16Codec.IsUsableEncodedFormat(outputFormat) &&

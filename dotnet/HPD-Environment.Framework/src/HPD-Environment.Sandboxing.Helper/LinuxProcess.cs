@@ -54,6 +54,16 @@ internal sealed partial record LinuxProcess(int Id, string StartTime)
     /// <summary>Children that end leave nothing behind.</summary>
     public static void LetChildrenGo() => _ = SetSignalHandler(ChildEnded, 1 /* ignore */);
 
+    /// <summary>The user and the group a folder belongs to, as this container sees them.</summary>
+    public static (uint User, uint Group) OwnerOf(string folder)
+    {
+        // struct statx, which is the same on every processor: the user is its sixth number, and the group the next.
+        var facts = new uint[64];
+        return GetFacts(-100 /* relative to here */, folder, 0, 0x18 /* user and group */, facts) == 0
+            ? (facts[5], facts[6])
+            : throw new IOException($"The owner of {folder} cannot be read (error {Marshal.GetLastPInvokeError()}).");
+    }
+
     private static (string Parent, string StartTime)? Read(int id)
     {
         string text;
@@ -67,6 +77,9 @@ internal sealed partial record LinuxProcess(int Id, string StartTime)
 
     [LibraryImport("libc", EntryPoint = "kill")]
     private static partial int SendSignal(int process, int signal);
+
+    [LibraryImport("libc", EntryPoint = "statx", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int GetFacts(int relativeTo, string path, int flags, uint wanted, uint[] facts);
 
     [LibraryImport("libc", EntryPoint = "signal")]
     private static partial nint SetSignalHandler(int signal, nint handler);

@@ -44,7 +44,7 @@ public sealed class L16CodecTests
     {
         (AudioFormat pcmFormat, EncodedAudioFormat format) = Formats(encoding, rate, channels);
         var factory = new L16CodecFactory();
-        Assert.True(factory.TryCreateEncoder(pcmFormat, format, out IAudioEncoder encoder));
+        Assert.True(factory.TryCreateEncoder(pcmFormat, format, new AudioEncodingOptions(), out IAudioEncoder encoder));
         Assert.True(factory.TryCreateDecoder(format, out IAudioDecoder decoder));
         int samples = rate / 50;
         byte[] pcm = MemoryMarshal.AsBytes(Ramp(samples * channels).AsSpan()).ToArray();
@@ -138,7 +138,7 @@ public sealed class L16CodecTests
         Assert.False(factory.TryCreateDecoder(format with { ChannelCount = 3 }, out _));
         Assert.False(factory.TryCreateDecoder(format with { Encoding = AudioEncoding.Pcmu }, out _));
         Assert.False(factory.TryCreateDecoder(format with { RtpClockRate = 8000 }, out _));
-        Assert.False(factory.TryCreateEncoder(pcmFormat, format with { SampleRate = 8000, RtpClockRate = 8000 }, out _));
+        Assert.False(factory.TryCreateEncoder(pcmFormat, format with { SampleRate = 8000, RtpClockRate = 8000 }, new AudioEncodingOptions(), out _));
         Assert.Throws<ArgumentException>(() => new L16Decoder(format with { SampleRate = 4000, RtpClockRate = 4000 }));
         Assert.Throws<ArgumentException>(() => new L16Encoder(pcmFormat with { ChannelCount = 2 }, format));
         Assert.Throws<ArgumentOutOfRangeException>(() => new L16Encoder(pcmFormat, format, maxPayloadBytes: 1));

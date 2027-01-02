@@ -75,8 +75,15 @@ internal sealed class HostProcessSessionInvocationHandle : IProcessInvocationHan
         _pump = Task.Run(() => PumpAsync(_connection, cancellationToken), CancellationToken.None);
         if (_spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes)
         {
-            await _connection.WriteStdinAsync(_spec.Io.StandardInput.InlineBytes, cancellationToken).ConfigureAwait(false);
-            await _connection.CloseStdinAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _connection.WriteStdinAsync(_spec.Io.StandardInput.InlineBytes, cancellationToken).ConfigureAwait(false);
+                await _connection.CloseStdinAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException)
+            {
+                // The program has ended before it read all of it, and the connection with it.
+            }
         }
     }
 

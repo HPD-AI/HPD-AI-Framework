@@ -133,7 +133,8 @@ public sealed record LiveKitCallOptions : RtpCallOptions
 
     /// <summary>
     /// Gets how calls send and receive video (<see cref="Call.Video"/> and <see cref="Call.Screen"/>), or null, the default,
-    /// which keeps rooms as audio: nothing of video is subscribed or published, and the token allows the microphone only.
+    /// which keeps rooms as audio: nothing of video or of a screen's sound is subscribed or published, and the token allows the
+    /// microphone only.
     /// </summary>
     public RtpVideoOptions? Video { get; init; }
 

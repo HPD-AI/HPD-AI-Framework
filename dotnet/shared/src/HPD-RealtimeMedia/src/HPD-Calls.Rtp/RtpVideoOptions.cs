@@ -1,9 +1,43 @@
 #nullable enable
 
+using HPD.Audio.Primitives;
 using HPD.Video.Codecs;
 using HPD.Video.Pipeline;
 
 namespace HPD.Calls.Rtp;
+
+/// <summary>
+/// The options of the sound of a shared screen (<see cref="Call.ScreenAudio"/>). The voice's options
+/// (<see cref="CallOptions.Audio"/>) never apply to it: a sink for speech recognition must not get the sound of a video. It has
+/// no phone keys, so it is a type of its own.
+/// </summary>
+public sealed record ScreenAudioOptions
+{
+    /// <summary>
+    /// Gets a sink that receives the decoded sound directly, with no copy and no queue, on the call's media loop; frames are
+    /// valid only during the call. When set, <see cref="CallAudio.Inbound"/> of <see cref="Call.ScreenAudio"/> is already
+    /// completed. Frames are 48 kHz stereo on a LiveKit call, and on a browser call that has Opus.
+    /// </summary>
+    public IAudioFrameViewSink? InboundAudioSink { get; init; }
+
+    /// <summary>Gets how many decoded frames <see cref="CallAudio.Inbound"/> buffers before dropping.</summary>
+    public int InboundFrameCapacity { get; init; } = 50;
+
+    /// <summary>
+    /// Gets how the sound this side sends is encoded: music by default. A new <see cref="AudioEncodingOptions"/> is for
+    /// speech, so adjust this one with <c>with { ... }</c>.
+    /// </summary>
+    public AudioEncodingOptions Encoding { get; init; } = new() { Content = AudioContent.Music };
+
+    /// <summary>Checks the values.</summary>
+    /// <exception cref="ArgumentException">A value is invalid; the message names it.</exception>
+    public void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.Video.ScreenAudio.InboundFrameCapacity");
+        ArgumentNullException.ThrowIfNull(Encoding, "options.Video.ScreenAudio.Encoding");
+        Encoding.Validate();
+    }
+}
 
 /// <summary>
 /// How a call that carries video over RTP sends and receives it: <see cref="Call.Video"/> (a camera, or an avatar) and
@@ -34,6 +68,12 @@ public sealed record RtpVideoOptions
 
     /// <summary>Gets what every call asks to receive of <see cref="Call.Screen"/> at first.</summary>
     public VideoReceiveRequest ScreenReceive { get; init; } = VideoReceiveRequest.Full;
+
+    /// <summary>
+    /// Gets the options of the sound of a shared screen (<see cref="Call.ScreenAudio"/>), which goes with the video; null turns
+    /// it off. On by default. It is carried by browser (WebRTC) and LiveKit calls.
+    /// </summary>
+    public ScreenAudioOptions? ScreenAudio { get; init; } = new();
 
     /// <summary>
     /// Gets how long after the last read a video counts as unread: the other side is then told to send nothing and nothing is
@@ -81,6 +121,7 @@ public sealed record RtpVideoOptions
                 "options.Video.Send.PlayoutDelay");
         }
 
+        ScreenAudio?.Validate();
         VideoPipeline.Validate(Send);
         VideoPipeline.Validate(ScreenSend);
     }

@@ -116,6 +116,46 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>It would wait for it, or take what the user types into the application.</summary>
+    [SkippableFact]
+    public async Task ACommandWithoutInput_DoesNotHaveTheApplications()
+    {
+        Skip.IfNot(OperatingSystem.IsLinux(), "It is seen in /proc.");
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+
+        var (_, input) = await RunAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), "readlink /proc/self/fd/0; cat");
+
+        Assert.NotEqual(File.ResolveLinkTarget("/proc/self/fd/0", returnFinalTarget: false)!.Name, Path.GetFileName(input.Trim()));
+    }
+
+    [SkippableTheory]
+    [InlineData("hpd greet.cmd")]
+    [InlineData("hpd-greet.bat")]
+    public async Task OnWindows_ABatchFile_RunsInTheSandbox(string name)
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "Batch files are for Windows.");
+        string file = Path.Combine(Project, name);
+        File.WriteAllText(file, "@echo off\r\necho [%~1][%~2]\r\n");
+        await using var session = await OpenAsync(Create(Project));
+        var commands = (await session.ForAgentAsync(new())).Commands!;
+
+        var result = await StartAsync("two words", "three");
+
+        Assert.Equal("[two words][three]", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+        result = await StartAsync("a=b;c", "!PATH!");
+        Assert.Equal("[a=b;c][!PATH!]", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+        // cmd.exe would take what follows for a command of its own.
+        await Assert.ThrowsAsync<ArgumentException>(() => StartAsync("one&whoami"));
+
+        Task<ProcessInvocationResult> StartAsync(params string[] arguments) => commands.Processes.RunAsync(new ProcessInvocationSpec
+        {
+            Target = commands.Target,
+            Command = new ProcessCommandSpec { FileName = file, Arguments = arguments },
+            Isolation = commands.Isolation,
+        }).AsTask().WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
     [SkippableFact]
     public async Task OnWindows_ACompanionCanBeABatchFile_AndHasItsOwnVariables()
     {

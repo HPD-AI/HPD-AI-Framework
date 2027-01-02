@@ -1,5 +1,6 @@
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Platforms.MacOS;
 using Xunit.Abstractions;
 
 namespace HPD.Environment.HostProcess.Tests;
@@ -32,7 +33,9 @@ public sealed class MacBuildToolsTests(ITestOutputHelper output)
                 results = await BuildTools.RunAsync(access, project.FullName);
                 output.WriteLine(BuildTools.Report(results));
                 Assert.Contains("/hpd-unit-", caches);
-                Assert.True(Directory.Exists(Path.Combine(caches, "go", "pkg", "mod")), caches);
+                // Not where the user of this machine has set up Go in another way.
+                if (MacBuildCaches.Variables(caches, System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), static _ => null, internet: true).ContainsKey("GOPATH"))
+                    Assert.True(Directory.Exists(Path.Combine(caches, "go", "pkg", "mod")), caches);
             }
 
             Assert.False(Directory.Exists(caches));

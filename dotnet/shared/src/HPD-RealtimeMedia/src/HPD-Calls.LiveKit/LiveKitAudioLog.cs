@@ -275,6 +275,10 @@ internal static partial class LiveKitAudioLog
         Message = "LiveKit call {CallId}: its {Source} video failed; the call and its sound go on.")]
     public static partial void CallVideoFailed(ILogger logger, string callId, LiveKitTrackSource source, Exception exception);
 
+    [LoggerMessage(EventId = 5574, EventName = "LiveKitCallScreenAudioFailed", Level = LogLevel.Warning,
+        Message = "LiveKit call {CallId}: the screen's sound can no longer be sent; the call goes on.")]
+    public static partial void CallScreenAudioFailed(ILogger logger, string callId, Exception? exception);
+
     [LoggerMessage(EventId = 5572, EventName = "LiveKitCallVideoNotRepublished", Level = LogLevel.Warning,
         Message = "LiveKit call {CallId}: its {Source} video could not be published again in its new size; it stays as it was published.")]
     public static partial void CallVideoNotRepublished(ILogger logger, string callId, LiveKitTrackSource source, Exception exception);

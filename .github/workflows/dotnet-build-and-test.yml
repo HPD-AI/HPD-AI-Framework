@@ -355,8 +355,14 @@ jobs:
   # ============================================
   # Package verification (like Microsoft does)
   # ============================================
+  programs:
+    needs: paths-filter
+    if: github.event_name == 'workflow_call' || needs.paths-filter.outputs.dotnet-changed == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/native-programs.yml
+    secrets: inherit
+
   package-check:
-    needs: [paths-filter, build-and-test]
+    needs: [paths-filter, build-and-test, programs]
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_call' || needs.paths-filter.outputs.dotnet-changed == 'true' || github.event_name == 'workflow_dispatch'
 
@@ -389,8 +395,9 @@ jobs:
         -- --output-root
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
 
-    - name: Build the computer harness helper
-      run: bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh linux-x64
+    - name: Get the programs that the packages carry
+      uses: actions/download-artifact@v4
+      with: { pattern: programs-*, merge-multiple: true }
 
     - name: Build graph source generator for packing
       run: >-
@@ -434,6 +441,14 @@ jobs:
           # Don't fail - just warn for now
         fi
 
+    - name: Check that the packages have their programs
+      run: |
+        for PROJECT in HPD-Environment.HostProcess HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple; do
+          dotnet pack "dotnet/HPD-Environment.Framework/src/$PROJECT" -c Release --output ./artifacts --nologo -v q
+        done
+        bash dotnet/eng/nuget/check-native-programs.sh ./artifacts \
+          HPD-Agent.ToolHarness.Computer HPD-Environment.HostProcess HPD-Environment.Virtualization.Apple
+
     - name: Test package installation
       run: bash dotnet/eng/nuget/check-package-install.sh ./artifacts
 
@@ -449,7 +464,7 @@ jobs:
   build-check:
     if: always()
     runs-on: ubuntu-latest
-    needs: [paths-filter, build-and-test, unit-test-summary, package-check]
+    needs: [paths-filter, build-and-test, unit-test-summary, programs, package-check]
     steps:
       - name: Get workflow run info
         run: |

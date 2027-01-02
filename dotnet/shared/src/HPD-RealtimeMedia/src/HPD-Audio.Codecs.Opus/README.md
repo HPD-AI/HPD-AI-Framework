@@ -23,6 +23,13 @@ With no `LibOpusOptions.LibraryPath`, the factory loads the library `HPD-Audio.C
 bundles, and falls back to a system libopus. Set `LibraryPath` to use a specific build.
 `TryCreate` returns false with a reason instead of throwing when no library loads.
 
+## Speech and music
+
+The encoder is made for what it is given (`AudioEncodingOptions`, an argument of `TryCreateEncoder`). `Speech` is
+libopus's voice mode at 32 kbit/s, with DTX as negotiated. `Music` is its audio mode with the music signal hint at
+96 kbit/s, never discontinuous; when the peer asks for in-band FEC, music stays in the music coder rather than moving to
+the speech coder to make room for it. `AudioEncodingOptions.Bitrate` sets another rate, 6000 to 510000 bit/s.
+
 ## In-band FEC
 
 With libopus 1.5 or later (the bundled build is), `opus!.CanInspectLbrr` is true and

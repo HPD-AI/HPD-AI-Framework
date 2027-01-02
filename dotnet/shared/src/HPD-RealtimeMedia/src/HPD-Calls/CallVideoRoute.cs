@@ -48,6 +48,13 @@ public sealed class CallVideoRoute
     public void SetSendPaused(VideoPause reason, bool paused) => video.SetSendPaused(reason, paused);
 
     /// <summary>
+    /// Says what the peer asks of the picture sent to it (<see cref="CallVideoState.PeerRequest"/>); the newest value replaces
+    /// the one before. A paused one holds the sending side with <see cref="VideoPause.Requested"/>, and one that is not ends
+    /// that. A size or frame rate of 0 or less is no limit.
+    /// </summary>
+    public void SetPeerRequest(VideoReceiveRequest request) => video.SetPeerRequest(request);
+
+    /// <summary>
     /// Sets the first <see cref="CallVideo.ReceiveRequest"/>, which one the application has set keeps, how long after the last
     /// read the video counts as unread (null for never), and where a value out of bounds is logged. A call kind calls it
     /// before the call is handed to the application.
@@ -80,8 +87,28 @@ public sealed class CallVideoRoute
     /// Takes a picture carried over from an earlier sink (<see cref="CarryPicture"/>) that had been sent already, and returns
     /// whether it did; null gives it to <paramref name="sink"/> as any frame.
     /// </param>
-    public void AttachSender(IVideoSink? sink, Action? forceKeyFrame, Func<OwnedVideoFrame, bool>? sendAgain = null) =>
-        video.AttachSender(sink, forceKeyFrame, sendAgain);
+    /// <param name="forgetPicture">
+    /// Called when the application ends the picture (<see cref="CallVideo.EndPicture"/>): the sink drops what it holds, sends no
+    /// more of it, and starts the next frame it takes with a keyframe.
+    /// </param>
+    public void AttachSender(
+        IVideoSink? sink, Action? forceKeyFrame, Func<OwnedVideoFrame, bool>? sendAgain = null, Action? forgetPicture = null) =>
+        video.AttachSender(sink, forceKeyFrame, sendAgain, forgetPicture);
+
+    /// <summary>
+    /// Sets what is told that the picture sent ended (true, <see cref="CallVideo.EndPicture"/>) and, after that, that a new one
+    /// began (false), so that the call kind can tell the peer; or null. It is told once as it is set when an end stands. It is
+    /// called under the video's lock: it must not block or call back into the call.
+    /// </summary>
+    public void AttachPictureEnded(Action<bool>? changed) => video.AttachPictureEnded(changed);
+
+    /// <summary>
+    /// Sets what is told whether a bridge asks the source of the frames written here for less than it has, or null. While it
+    /// does, a picture that becomes smaller is the same source's, and a call kind that published it in its full size keeps
+    /// that publication. It is told once as it is set when a bridge does. It is called under the video's lock: it must not block
+    /// or call back into the call.
+    /// </summary>
+    public void AttachSourceReduced(Action<bool>? changed) => video.AttachSourceReduced(changed);
 
     /// <summary>
     /// Gets where the pictures stand: it changes with every newer frame and with <see cref="ForgetPicture"/>. Read it when a

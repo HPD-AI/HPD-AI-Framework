@@ -83,6 +83,9 @@ public class PermissionTests : AgentTestBase
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
 
         // Get captured events from handler
+        await permissionHandler.WaitForEventAsync<PermissionResolvedEvent>(
+            static resolved => resolved.DecisionKind == HPD.Agent.Permissions.PermissionDecisionKind.Deny);
+        await permissionHandler.WaitForEventAsync<InterruptionHandledEvent>();
         var capturedEvents = permissionHandler.CapturedEvents;
 
         // Assert - Permission request should be captured
@@ -356,6 +359,9 @@ public class PermissionTests : AgentTestBase
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
 
         // Get captured events from handler
+        await permissionHandler.WaitForEventAsync<PermissionResolvedEvent>(
+            static resolved => resolved.DecisionKind == HPD.Agent.Permissions.PermissionDecisionKind.Deny);
+        await permissionHandler.WaitForEventAsync<InterruptionHandledEvent>();
         var capturedEvents = permissionHandler.CapturedEvents;
 
         // Admission stops at the interrupting denial; none of the batch bodies execute.

@@ -151,18 +151,9 @@ public interface IDebugAdapterFactory
         CancellationToken cancellationToken = default);
 }
 
-public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
+public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolResolver) : IDebugAdapterFactory
 {
-    private readonly IDebugAdapterToolResolver _toolResolver;
-    private readonly IDebugWorkspaceCanonicalizer _workspaceCanonicalizer;
-
-    public StandardDebugAdapterFactory(
-        IDebugAdapterToolResolver toolResolver,
-        IDebugWorkspaceCanonicalizer? workspaceCanonicalizer = null)
-    {
-        _toolResolver = toolResolver;
-        _workspaceCanonicalizer = workspaceCanonicalizer ?? new LexicalDebugWorkspaceCanonicalizer();
-    }
+    private readonly IDebugAdapterToolResolver _toolResolver = toolResolver;
 
     public async ValueTask<DebugAdapterAvailability> ProbeAsync(DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken = default)
     {
@@ -183,6 +174,12 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
     /// <summary>Programs may not use Unix sockets among each other here.</summary>
     internal const string CannotUseSockets = "ADAPTER_CANNOT_USE_SOCKETS";
 
+    /// <summary>Programs may not make named pipes here.</summary>
+    internal const string CannotMakePipes = "ADAPTER_CANNOT_MAKE_PIPES";
+
+    /// <summary>Programs may not open a port here, not even one for themselves.</summary>
+    internal const string CannotOpenPorts = "ADAPTER_CANNOT_OPEN_PORTS";
+
     private static async ValueTask<string?> FindMissingAsync(
         DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken)
     {
@@ -194,8 +191,13 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.ProcessNumbers) &&
             !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotSeeProcesses;
+        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.NamedPipes) && EnvironmentPrograms.ArePipesForbidden(processes))
+            return CannotMakePipes;
+        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.LocalPorts) &&
+            await EnvironmentPrograms.ArePortsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
+            return CannotOpenPorts;
         return descriptor.Needs.HasFlag(DebugAdapterNeeds.UnixSockets) &&
-            await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false)
+            await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, context.WorkspaceRoot, place: null, cancellationToken).ConfigureAwait(false)
                 ? CannotUseSockets
                 : null;
     }
@@ -249,9 +251,7 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             ProcessSandbox = context.ProcessSandbox,
             ExecutionTarget = processExecution.ExecutionTarget,
             ProjectDirectory = context.ProjectDirectory,
-            CanonicalWorkingDirectory = _workspaceCanonicalizer.Canonicalize(
-                workingDirectory,
-                context.TargetPlatform),
+            CanonicalWorkingDirectory = ExecutionPaths.Full(workingDirectory),
             AuthorizationScope = context.AuthorizationScope,
             FilteredEnvironment = FreezeEnvironment(context),
             Transport = descriptor.Port is { } port ? Adapters.DebugPortRelays.Through(port.Relay, transport) : transport,

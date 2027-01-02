@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using HPD.Agent.Channels;
+using HPD.Audio.Primitives;
 using HPD.Calls;
 using HPD.Calls.Sip;
 using HPD.Media.Sip;
@@ -266,6 +267,45 @@ public sealed class CallControlTests
     }
 
     [Fact]
+    public async Task Bridge_PassesTheVoiceOnly_AlsoBetweenTwoCallsWithACamera()
+    {
+        var pipeline = new FakePipeline();
+        var heard = new HeardSink();
+        FakeCall? others = null;
+        var dialer = new BridgeDialer
+        {
+            Camera = true,
+            Prepare = other =>
+            {
+                others = other;
+                other.AttachOutbound(heard);
+            }
+        };
+        await using var runtime = await BuildAsync(pipeline: pipeline, voice: options => options.Dialer = dialer);
+        dialer.Runtime = runtime;
+        var call = new FakeCall(Caller, camera: true);
+        var answering = runtime.AnswerCallAsync(call);
+        var control = await ControlAsync(runtime, Caller);
+        await control.BridgeAsync("+15553334444").AsTask().WaitAsync(Wait);
+
+        // Half a second of voice passes while the caller's camera shows pictures: none is read, so none is decoded or asked for.
+        await WaitUntilAsync(
+            () =>
+            {
+                call.Say();
+                call.Show();
+                return heard.Writes >= 50;
+            },
+            "the voice passes");
+        Assert.Equal(0, others!.PicturesSent);
+        Assert.False(call.Camera!.ReceiveWanted.IsRead);
+        Assert.False(others.Camera!.ReceiveWanted.IsRead);
+
+        await call.HangUpAsync();
+        await answering.WaitAsync(Wait);
+    }
+
+    [Fact]
     public async Task Bridge_TheCallerHangingUp_HangsUpTheOtherParty_AndEndsTheCall()
     {
         var pipeline = new FakePipeline();
@@ -340,12 +380,45 @@ public sealed class CallControlTests
         return control!;
     }
 
+    private sealed class HeardSink : IAudioSink
+    {
+        private int writes;
+
+        public int Writes => Volatile.Read(ref writes);
+
+        public AudioFormat? PreferredFormat => new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
+
+        public bool TryWrite(in AudioFrame frame)
+        {
+            Interlocked.Increment(ref writes);
+            return true;
+        }
+
+        public AudioSinkState State => AudioSinkState.Open;
+
+        public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
+        {
+            TryWrite(frame);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        public ValueTask CompleteAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     /// <summary>Places connected fake calls and hands each to the runtime, as a call host runs a dialed call's handler.</summary>
     private sealed class BridgeDialer : ICallDialer
     {
         public AgentRuntime? Runtime { get; set; }
 
         public bool Fail { get; init; }
+
+        public bool Camera { get; init; }
+
+        public Action<FakeCall>? Prepare { get; init; }
 
         public ConcurrentQueue<FakeCall> Calls { get; } = new();
 
@@ -359,7 +432,8 @@ public sealed class CallControlTests
         {
             if (Fail)
                 throw new CallException(CallFailure.RemoteBusy, "busy");
-            var call = new FakeCall(request.To, request.Id, CallDirection.Outbound);
+            var call = new FakeCall(request.To, request.Id, CallDirection.Outbound, camera: Camera);
+            Prepare?.Invoke(call);
             Calls.Enqueue(call);
             Answering.Enqueue(Runtime!.AnswerCallAsync(call, CancellationToken.None));
             return ValueTask.FromResult<Call>(call);

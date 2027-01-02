@@ -368,7 +368,8 @@ public sealed partial class WebRtcPeerConnection
     /// <see cref="CreateAnswerAsync"/>; m-lines the offer shows as rejected (port 0 without <c>a=bundle-only</c>) stop their transceivers
     /// here, before the answer, with no <see cref="WebRtcTransceiver.RejectionReason"/>. A transceiver this side cannot answer has
     /// <see cref="WebRtcTransceiver.CanAccept"/> false and, once answered, a rejection reason. Offers with new ICE credentials
-    /// restart ICE once answered; a restart waits for a running one to settle first. On glare a polite connection rolls
+    /// restart ICE once answered; a restart waits for a running one to settle first, or replaces it
+    /// (<see cref="WebRtcPeerConnectionOptions.ReplaceRunningRestart"/>). On glare a polite connection rolls
     /// its own offer back and asks for negotiation again once this exchange ends.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The connection closed, also while waiting for a running ICE restart.</exception>
@@ -668,6 +669,110 @@ public sealed partial class WebRtcPeerConnection
         }
     }
 
+    internal void SetFormatParameters(WebRtcTransceiver transceiver, string mimeType, string? parameters)
+    {
+        string prefix = transceiver.Kind == RtpMediaKind.Audio ? "audio/" : "video/";
+        if (!mimeType.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || mimeType.Length == prefix.Length)
+        {
+            throw new ArgumentException($"A {transceiver.Kind} transceiver takes parameters of a {prefix}* codec.", nameof(mimeType));
+        }
+
+        foreach (string parameter in (parameters ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (parameter.IndexOf('=') <= 0 || parameter.AsSpan().ContainsAny('\r', '\n'))
+            {
+                throw new ArgumentException($"'{parameter}' is not a name=value format parameter.", nameof(parameters));
+            }
+        }
+
+        bool request;
+        lock (stateGate)
+        {
+            if (transceiver.IsStopping || transceiver.IsStopped)
+            {
+                throw new InvalidOperationException("The transceiver is stopped; its format parameters cannot change.");
+            }
+
+            KeyValuePair<string, string>[] next =
+            [
+                .. transceiver.FormatParameters.Where(entry => !entry.Key.Equals(mimeType, StringComparison.OrdinalIgnoreCase)),
+                .. string.IsNullOrWhiteSpace(parameters) ? [] : new[] { KeyValuePair.Create(mimeType, parameters) }
+            ];
+            if (next.AsSpan().SequenceEqual(transceiver.FormatParameters))
+            {
+                return;
+            }
+
+            transceiver.FormatParameters = next;
+            request = !(pendingRemoteOffer is not null && pendingRemoteOffer.Any(remote => ReferenceEquals(remote.Transceiver, transceiver)));
+        }
+
+        if (request)
+        {
+            RequestNegotiation();
+        }
+    }
+
+    /// <summary>
+    /// A section's <c>a=fmtp</c> lines with what its transceiver states beside the codecs' own
+    /// (<see cref="WebRtcTransceiver.SetFormatParameters"/>).
+    /// </summary>
+    private static SdpMediaSection WithFormatParameters(in SdpMediaSection section, WebRtcTransceiver transceiver)
+    {
+        KeyValuePair<string, string>[] wanted = transceiver.FormatParameters;
+        if (wanted.Length == 0)
+        {
+            return section;
+        }
+
+        var fmtps = new List<SdpFmtp>(section.Fmtps.ToArray());
+        foreach (SdpRtpMap map in section.RtpMaps.Span)
+        {
+            foreach ((string mimeType, string parameters) in wanted)
+            {
+                if (!mimeType.AsSpan(mimeType.IndexOf('/') + 1).Equals(map.EncodingName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                int index = fmtps.FindIndex(fmtp => fmtp.PayloadType == map.PayloadType);
+                var merged = new SdpFmtp { PayloadType = map.PayloadType, Parameters = Merge(index < 0 ? null : fmtps[index].Parameters, parameters) };
+                if (index < 0)
+                {
+                    fmtps.Add(merged);
+                }
+                else
+                {
+                    fmtps[index] = merged;
+                }
+            }
+        }
+
+        return section with { Fmtps = fmtps.ToArray() };
+
+        static string Merge(string? stated, string added)
+        {
+            static ReadOnlySpan<char> Name(string parameter) => parameter.AsSpan(0, Math.Max(parameter.IndexOf('='), 0)).Trim();
+
+            string[] replacing = added.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            IEnumerable<string> kept = (stated ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(parameter =>
+                {
+                    foreach (string other in replacing)
+                    {
+                        if (Name(parameter).Equals(Name(other), StringComparison.OrdinalIgnoreCase))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                });
+            return string.Join(';', kept.Concat(replacing));
+        }
+    }
+
     internal void SetStreams(WebRtcTransceiver transceiver, IReadOnlyList<string> streamIds)
     {
         bool request;
@@ -876,9 +981,24 @@ public sealed partial class WebRtcPeerConnection
         Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.NegotiationNeeded });
     }
 
-    /// <summary>Waits until no ICE restart runs, and holds the restart slot for this one.</summary>
+    /// <summary>
+    /// Waits until no ICE restart runs, and holds the restart slot for this one; with
+    /// <see cref="WebRtcPeerConnectionOptions.ReplaceRunningRestart"/> the running one is stopped first.
+    /// </summary>
     private async Task ReserveRestartAsync(CancellationToken cancellationToken)
     {
+        if (options.ReplaceRunningRestart && Volatile.Read(ref restartStop) is { } running)
+        {
+            try
+            {
+                await running.CancelAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // It settled meanwhile.
+            }
+        }
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closing);
         try
         {
@@ -886,6 +1006,13 @@ public sealed partial class WebRtcPeerConnection
         }
         catch (OperationCanceledException) when (closing.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
+            throw new ObjectDisposedException(nameof(WebRtcPeerConnection), "The peer connection closed while an ICE restart was waiting.");
+        }
+
+        // Closing stops the running restart too, and it may free the gate before this wait hears of the close.
+        if (closing.IsCancellationRequested)
+        {
+            ReleaseRestartGate();
             throw new ObjectDisposedException(nameof(WebRtcPeerConnection), "The peer connection closed while an ICE restart was waiting.");
         }
 
@@ -1151,7 +1278,7 @@ public sealed partial class WebRtcPeerConnection
             Rids = rids,
             Simulcast = simulcast
         };
-        SdpMediaSection section = AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol));
+        SdpMediaSection section = WithFormatParameters(AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol)), transceiver);
         return transceiver.Msids.Length != 0 && named ? section with { Msids = transceiver.Msids } : section;
     }
 
@@ -1338,7 +1465,7 @@ public sealed partial class WebRtcPeerConnection
 
         bool named = sending || transceiver.HasBeenNegotiatedToSend;
         bool namesRtx = withRtx || KeepsRtx(transceiver, sending);
-        answered = answered with
+        answered = WithFormatParameters(answered, transceiver) with
         {
             SsrcAttributes = named ? SsrcAttributes(transceiver, namesRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
             SsrcGroups = namesRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,

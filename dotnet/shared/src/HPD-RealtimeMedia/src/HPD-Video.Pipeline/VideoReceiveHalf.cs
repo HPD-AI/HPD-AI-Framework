@@ -60,7 +60,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private bool paused;
     private bool resumed;
     private double? maxFrameRate;
-    private TimeSpan? frameDue;
+    private FrameRateLimit frameRateLimit;
     private VideoEncoding? leftEncoding;
     private InboundStream? stream;
     private uint candidate;
@@ -280,7 +280,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         RtpCaptureStream? capture = stream is { } left && left.Ssrc == ssrc ? left.Capture : null;
         Leave();
         var next = new InboundStream(ssrc, format) { Capture = capture };
-        frameDue = null;
+        frameRateLimit.Reset();
         stream = next;
         candidate = 0;
         candidatePackets = 0;
@@ -429,7 +429,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
 
             if (frameRate != maxFrameRate)
             {
-                frameDue = null;
+                frameRateLimit.Reset();
                 ResetFreezeMeasure();
             }
 
@@ -459,7 +459,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
         requester.Reset();
         clock.Reset();
         behindSince = null;
-        frameDue = null;
+        frameRateLimit.Reset();
         ResetFreezeMeasure();
     }
 
@@ -1003,7 +1003,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             // The first picture after a gap is shown whatever its time.
             if (target is not null && !skip && maxFrameRate is { } rate)
             {
-                skip = !TakeAtFrameRate(current.RtpTime(timestamp), rate, always: discontinuity);
+                skip = !frameRateLimit.Take(current.RtpTime(timestamp), rate, always: discontinuity);
             }
 
             first = discontinuity && !skip && IsCurrent(current, epoch);
@@ -1083,21 +1083,6 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 discontinuity |= first;
             }
         }
-    }
-
-    // Whether a frame of this time is shown when at most so many a second are wanted: the pace of the source's own clock,
-    // held on average, with a quarter of an interval for its jitter. Called with the lock held.
-    private bool TakeAtFrameRate(TimeSpan at, double rate, bool always)
-    {
-        TimeSpan interval = TimeSpan.FromSeconds(1 / rate);
-        if (frameDue is { } due && !always && at + (interval / 4) < due && due - at <= 2 * interval)
-        {
-            return false;
-        }
-
-        // A source that fell behind, or whose clock jumped, starts its pace again.
-        frameDue = (frameDue is { } planned && (at - planned).Duration() < interval ? planned : at) + interval;
-        return true;
     }
 
     // W3C's inter-frame delays and freezes, over delivered frames. Called with the lock held.

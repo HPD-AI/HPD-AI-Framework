@@ -193,6 +193,13 @@ public sealed record RtpTransportOptions
     /// <summary>Gets symmetric RTP latching, or null to send to the signaled remote only.</summary>
     public RtpLatchingOptions? Latching { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether a new path between the same two addresses keeps the bandwidth estimate
+    /// (<see cref="RtpTransport.ReplacePathAsync"/>); ports may differ, as after an ICE restart on an unchanged network. A path
+    /// between other addresses always starts the estimate over. False by default: every new path does.
+    /// </summary>
+    public bool KeepEstimateOnSameAddresses { get; init; }
+
     /// <summary>Gets the media timeout, or null for none.</summary>
     public RtpInactivityOptions? Inactivity { get; init; }
 

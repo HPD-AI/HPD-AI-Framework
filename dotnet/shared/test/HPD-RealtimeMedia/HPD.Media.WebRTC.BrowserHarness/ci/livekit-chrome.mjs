@@ -4,7 +4,7 @@
 // agent; the page /livekit is the participant. Every number, passed or not, goes to livekit-chrome.json and livekit-chrome.md in
 // the output directory; exits 1 when a bar is missed. See README.md beside this file.
 //
-//   npm ci && node livekit-chrome.mjs [--channel chrome] [--livekit-server PATH] [--paths 1,3,6,both,adaptive,7] [--out DIR]
+//   npm ci && node livekit-chrome.mjs [--driver PATH] [--binary PATH] [--livekit-server PATH] [--paths 1,3,6,both,adaptive,7] [--out DIR]
 //
 // Without --livekit-server (or LIVEKIT_SERVER) the server is livekit/livekit-server:v1.14.1 in Docker on the host's network.
 
@@ -13,10 +13,10 @@ import { createHmac } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { address, bar, freePort, here, loadPlaywright, longestGap, note, option, outDir, pageStalls, post, psnrOf, round, runPath,
+import { address, bar, freePort, here, longestGap, note, option, outDir, pageStalls, post, psnrOf, round, runPath,
   sleep, startHarness, summarise, timeUntil, watchStalls } from './common.mjs';
+import { launch } from './webdriver.mjs';
 
-const channel = option('channel', 'CHROME_CHANNEL', undefined);
 const only = option('paths', undefined, undefined)?.split(',');
 const serverBinary = option('livekit-server', 'LIVEKIT_SERVER', undefined);
 const client = join(here, 'node_modules', 'livekit-client', 'dist');
@@ -92,20 +92,16 @@ function token(identity, room) {
 async function open(name) {
   const room = `hpd-${name}-${Date.now().toString(36)}`;
   await post(`/livekit/join?room=${room}`);
-  const context = await browser.newContext();
-  await context.addInitScript(watchStalls);
-  const page = await context.newPage();
-  const messages = [];
-  page.on('console', m => messages.push(m.text()));
-  page.on('pageerror', e => messages.push('pageerror ' + e.message));
+  const page = await browser.newPage();
   await page.goto(`${harness.base}/livekit`);
   await page.waitForFunction(() => window.ready);
+  await page.evaluate(watchStalls);
   const id = `lk:${room}:page`;
   const session = {
-    room, page, id, messages,
+    room, page, id,
     server: { camera: [], screen: [], windows: [], status: null },
     shown: { video: [], screen: [], windows: [], events: [], written: {} },
-    run: (method, ...args) => page.evaluate(([n, a]) => window.lk[n](...a), [method, args]),
+    run: (method, ...args) => page.evaluate((n, a) => window.lk[n](...a), method, args),
     join: (identity = 'page', options = {}) => session.run('join', { url, token: token(identity, room), ...options }),
     control: (command, value = 0) => post(`/video/control?id=${id}&command=${command}&value=${value}`),
     agent: async () => (await (await fetch(`${harness.base}/livekit/status?room=${room}`)).json()),
@@ -143,10 +139,11 @@ async function open(name) {
     /** The first picture of this width that arrived at the page after `at`. */
     arrived: (at, width, kind = 'video') => session.shown[kind].find(p => p[0] > at && p[3] === width),
     close: async () => {
+      const errors = await page.evaluate(() => window.__errors).catch(() => []);
       pageStalls(await page.evaluate(() => window.__stalls).catch(() => []));
       await session.run('close').catch(() => {});
-      await context.close();
-      if (messages.some(m => m.startsWith('pageerror'))) note('page errors', messages.filter(m => m.startsWith('pageerror')).slice(0, 5));
+      await page.close();
+      if (errors.length) note('page errors', errors.slice(0, 5));
     },
   };
   return session;
@@ -197,7 +194,7 @@ async function bothSee() {
       const freezes = { count: shown(last, lkSource).freezeCount - shown(first, lkSource).freezeCount, seconds: round(shown(last, lkSource).frozenSeconds - shown(first, lkSource).frozenSeconds, 2) };
       bar(`${what}: no freeze, HPD to the client`, 'freezeCount 0', freezes, freezes.count === 0);
       const within = pictures => pictures.filter(p => p[0] >= first.at && p[0] < last.at);
-      // A gap between pictures that were also captured that far apart was in what Chrome sent (as chrome-video.mjs counts it). A
+      // A gap between pictures that were also captured that far apart was in what Chrome sent (as browser-video.mjs counts it). A
       // room without sync_streams gives the received picture no capture time, so its RTP time (90 kHz) says how far apart.
       const hpdPictures = within(session.server[hpd]);
       const gaps = hpdPictures.slice(1).map((p, i) => [hpdPictures[i], p]).filter(([a, b]) => b[0] - a[0] > 150)
@@ -435,15 +432,14 @@ try {
   clientVersion = (await import('node:fs')).readFileSync(join(client, '..', 'package.json'), 'utf8').match(/"version":\s*"([^"]+)"/)[1];
   await startServer();
   harness = await startHarness(['--livekit', url, '--livekit-client', client]);
-  const { chromium } = loadPlaywright();
-  browser = await chromium.launch({ channel, args: ['--autoplay-policy=no-user-gesture-required'] });
-  version = `${channel ?? 'chromium'} ${browser.version()}`;
+  browser = await launch('chrome', { driver: option('driver', undefined, undefined), binary: option('binary', 'BROWSER_BINARY', undefined) });
+  version = browser.version;
   for (const [id, title, path] of all) if (!only || only.includes(id)) await runPath(id, title, path);
 } catch (error) {
   fatal = String(error.message ?? error);
   console.log('ERROR ' + (error?.stack ?? error));
 } finally {
-  await browser?.close().catch(() => {});
+  await browser?.quit().catch(() => {});
 }
 
 const code = summarise('livekit-chrome', `LiveKit with Chrome and livekit-client ${clientVersion}`, { browser: version, started, fatal });

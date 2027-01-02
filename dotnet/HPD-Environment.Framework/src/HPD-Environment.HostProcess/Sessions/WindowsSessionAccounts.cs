@@ -12,8 +12,6 @@ namespace HPD.Environment.HostProcess.Sessions;
 [SupportedOSPlatform("windows")]
 public static class WindowsSessionAccounts
 {
-    private const string SetupFix = "run: hpd-session-launcher setup --account {0}";
-
     /// <summary>How long a session may take to come up: a first logon builds the account's profile.</summary>
     public static readonly TimeSpan SessionTimeout = TimeSpan.FromMinutes(3);
 
@@ -27,7 +25,7 @@ public static class WindowsSessionAccounts
         bool connect = true, Action<string>? log = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(account);
-        var fix = string.Format(System.Globalization.CultureInfo.InvariantCulture, SetupFix, account);
+        var fix = $"run in PowerShell: {Sandboxing.PackagedProgram.Command("hpd-session-launcher")} setup --account {account}";
         var checks = new List<SessionAccountCheck>();
         var server = IsServer();
         checks.Add(server

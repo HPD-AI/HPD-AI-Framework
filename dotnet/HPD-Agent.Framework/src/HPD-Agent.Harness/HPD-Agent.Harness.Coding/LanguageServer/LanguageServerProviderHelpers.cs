@@ -220,7 +220,8 @@ public sealed class EnvironmentLanguageServerToolResolver(
 }
 
 /// <summary>Notes what a language server's start asked for and did not get, to say it in words.</summary>
-internal sealed class MissingToolNotes(ILanguageServerToolResolver tools) : ILanguageServerToolResolver
+/// <param name="hidden">Where a program is that could not be found, when it is only out of sight.</param>
+internal sealed class MissingToolNotes(ILanguageServerToolResolver tools, Func<string, string?>? hidden = null) : ILanguageServerToolResolver
 {
     private readonly List<string> _missing = [];
 
@@ -231,7 +232,9 @@ internal sealed class MissingToolNotes(ILanguageServerToolResolver tools) : ILan
 
     public async ValueTask<string?> FindExecutableAsync(string name, string root, CancellationToken cancellationToken = default) =>
         Note(await tools.FindExecutableAsync(name, root, cancellationToken).ConfigureAwait(false),
-            $"'{name}' is neither in the project ({EnvironmentPrograms.Places}) nor on the PATH.");
+            hidden?.Invoke(name) is { } path
+                ? EnvironmentPrograms.Hidden(path)
+                : $"'{name}' is neither in the project ({EnvironmentPrograms.Places}) nor on the PATH.");
 
     public async ValueTask<string?> FindNodeModuleAsync(string modulePath, string root, CancellationToken cancellationToken = default) =>
         Note(await tools.FindNodeModuleAsync(modulePath, root, cancellationToken).ConfigureAwait(false),

@@ -81,11 +81,11 @@ public sealed class CallsIntegrationTests
 
         // The browser.
         await using WebRtcCall browser = await WebRtcCall.OfferAsync(BrowserOptions);
-        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new JsonObject { ["sdp"] = browser.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject) };
+        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new JsonObject { ["sdp"] = browser.LocalDescription.Sdp, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject) };
         offer.Headers.Add("X-User", "alice");
         using HttpResponseMessage answered = await client.SendAsync(offer);
         Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
-        await browser.AcceptAnswerAsync((string)(await answered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!["sdp"]!);
+        await browser.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (string)(await answered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!["sdp"]! });
         await browser.WaitForConnectedAsync().WaitAsync(Timeout);
 
         // The phone, through Twilio.
@@ -161,11 +161,11 @@ public sealed class CallsIntegrationTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(anonymousHangUp)).StatusCode);
 
         await using WebRtcCall browser = await WebRtcCall.OfferAsync(BrowserOptions);
-        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new JsonObject { ["sdp"] = browser.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject) };
+        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new JsonObject { ["sdp"] = browser.LocalDescription.Sdp, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject) };
         offer.Headers.Add("Authorization", TestAuthentication.SchemeName + " alice");
         using HttpResponseMessage answered = await client.SendAsync(offer);
         Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
-        await browser.AcceptAnswerAsync((string)(await answered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!["sdp"]!);
+        await browser.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (string)(await answered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!["sdp"]! });
         await browser.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal("alice", (await handled.Task.WaitAsync(Timeout)).From!.UserId);
 

@@ -93,10 +93,16 @@ public interface IOpusCodecProviderFactory
         out IOpusDecoderProvider provider);
 
     /// <summary>Attempts to create an encoder provider for PCM input and Opus output formats.</summary>
+    /// <param name="inputFormat">The PCM format written.</param>
+    /// <param name="outputFormat">The negotiated Opus format.</param>
+    /// <param name="options">The adapter's limits.</param>
+    /// <param name="encoding">How this audio is encoded: its content and bit rate.</param>
+    /// <param name="provider">The provider on success.</param>
     bool TryCreateEncoderProvider(
         in AudioFormat inputFormat,
         in EncodedAudioFormat outputFormat,
         OpusCodecOptions options,
+        AudioEncodingOptions encoding,
         out IOpusEncoderProvider provider);
 }
 
@@ -130,13 +136,14 @@ public sealed class OpusCodecFactory : IAudioCodecFactory
     }
 
     /// <inheritdoc />
-    public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+    public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder)
     {
+        ArgumentNullException.ThrowIfNull(encoding);
         encoder = null!;
         if (!OpusFormatValidation.IsUsablePcmFormat(inputFormat) ||
             !OpusFormatValidation.IsUsableEncodedFormat(outputFormat) ||
             !OpusFormatValidation.Matches(inputFormat, outputFormat) ||
-            !providerFactory.TryCreateEncoderProvider(inputFormat, outputFormat, options, out IOpusEncoderProvider provider))
+            !providerFactory.TryCreateEncoderProvider(inputFormat, outputFormat, options, encoding, out IOpusEncoderProvider provider))
         {
             return false;
         }

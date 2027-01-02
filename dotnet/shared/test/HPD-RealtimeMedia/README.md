@@ -13,7 +13,7 @@ HPD.Audio.Pump.Tests.Allocation
 HPD.Audio.Rtp.Tests.Pipeline          AudioPipeline, the RTP audio pumps, RtpCall
 HPD.Calls.Carriers.Tests              CarrierCall, CarrierCallEndpoint, stream tokens, marks
 HPD.Calls.Carriers.Twilio.Tests       TwilioCarrier, Twilio Media Streams, dialing, the Twilio conformance fixtures
-HPD.Audio.Bridging.Tests              AudioBridge, ChannelMixingAudioSink
+HPD.Calls.Bridging.Tests              CallBridge, ChannelMixingAudioSink
 HPD.Calls.Sip.Tests                   SipEndpoint, SipCall, trunks and presets, SIP media, the PBX interop suites
 HPD.Calls.LiveKit.Tests               LiveKitRooms, LiveKitCall, LiveKitDialer, LiveKitOptions: selection, ending, reconnection, SIP
 HPD.Audio.VoiceActivity.Tests         the endpointing timers and scenarios, the energy detector, VoiceActivityMonitor, the Silero wrapper and the shipped model

@@ -60,7 +60,7 @@ public sealed class G711CodecFactory : IAudioCodecFactory
     }
 
     /// <inheritdoc />
-    public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+    public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder)
     {
         if (G711Codec.IsUsablePcmFormat(inputFormat) &&
             G711Codec.IsUsableEncodedFormat(outputFormat) &&

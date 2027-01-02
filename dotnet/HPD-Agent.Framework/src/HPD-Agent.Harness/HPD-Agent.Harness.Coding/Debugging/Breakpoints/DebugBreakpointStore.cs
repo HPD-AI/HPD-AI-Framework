@@ -564,7 +564,7 @@ internal sealed class DebugAdapterBreakpointStateStore
     }
 
     private static string? CanonicalPath(string? path)
-        => string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
+        => string.IsNullOrWhiteSpace(path) ? null : ExecutionPaths.Full(path);
 
     private static string? Bound(string? value, int maximum)
         => value is null ? null : value[..Math.Min(value.Length, maximum)];

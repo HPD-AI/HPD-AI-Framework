@@ -105,6 +105,14 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     private (int Width, int Height) written;
     private bool outgrowing;
 
+    // While a bridge asks the source for less, and after it stopped until the source is full again, the publication keeps the size
+    // it has (design V-S8 section 4.3); the encodings are then scaled so that each still is the size it was published in. Under the
+    // sizes lock, with what the encodings were scaled by before, while they are scaled so.
+    private bool reducedByBridge;
+    private bool keepingSize;
+    private ITimer? keepTimer;
+    private double?[]? publishedScales;
+
     /// <summary>Initializes the channel of one video of a call.</summary>
     /// <param name="route">The video's route, from <see cref="Call.SupportVideo"/>.</param>
     /// <param name="options">The call's video options.</param>
@@ -133,6 +141,10 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     /// half or over twice the published one. The call kind then publishes again with that size, which the channel holds as the published
     /// one from then on. It is called from a timer and must not block or throw.
     /// </param>
+    /// <param name="pictureEnded">
+    /// Told that the application ended the picture sent (true) and, after that, that a new one began (false), for a call kind
+    /// that can tell the other side. It is called under the video's lock and must not block or call back into the call.
+    /// </param>
     /// <param name="keepSizesAlive">
     /// Whether each size is kept from going quiet (<see cref="VideoPipelineOptions.KeepSizesAlive"/>): for a camera towards a server
     /// that drops a size that does.
@@ -149,7 +161,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         Func<int, int, CancellationToken, Task>? publish = null,
         int minimumPictureSide = 0,
         Action<int, int>? outgrown = null,
-        bool keepSizesAlive = false)
+        bool keepSizesAlive = false,
+        Action<bool>? pictureEnded = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(options);
@@ -176,9 +189,20 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             this.outgrown = outgrown;
             outgrowTimer = time.CreateTimer(
                 static channel => ((RtpVideoChannel)channel!).OnOutgrown(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            keepTimer = time.CreateTimer(
+                static channel => ((RtpVideoChannel)channel!).StopKeepingSize(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
 
         route.AttachSourceSize(OnSourceSize);
+        if (outgrown is not null && publish is not null)
+        {
+            route.AttachSourceReduced(OnSourceReduced);
+        }
+
+        if (pictureEnded is not null)
+        {
+            route.AttachPictureEnded(pictureEnded);
+        }
 
         route.SetReceiveOptions(
             role == RtpVideoRole.Camera ? options.Receive : options.ScreenReceive,
@@ -201,6 +225,9 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     // How long a source has to be another size before its publication is made again: each new one is a new track for every viewer.
     private static readonly TimeSpan OutgrownAfter = TimeSpan.FromSeconds(2);
 
+    // How long a source has, once a bridge no longer asks for less, to be its full size again before its size is judged as any.
+    private static readonly TimeSpan FullAgainWithin = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// Gets the sizes a source of the given width and height is sent in with this video's options, smallest first: what a call kind
     /// publishes, and the encodings it gives its sender.
@@ -216,6 +243,17 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             written = (width, height);
             if (outgrown is not null)
             {
+                if (keepingSize && !reducedByBridge && IsFullAgainLocked())
+                {
+                    keepingSize = false;
+                    keepTimer!.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                }
+
+                if (keepingSize || publishedScales is not null)
+                {
+                    wantedChanged.Writer.TryWrite(true);
+                }
+
                 JudgeSizeLocked();
             }
 
@@ -249,7 +287,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             }
 
             ApplyPeerPauseLocked();
-            route.SetSendPaused(VideoPause.Requested, request.IsPaused);
+            route.SetPeerRequest(request);
 
             // The peer may have dropped what it had: it starts again at once, also from a picture that stands still.
             if (resumed)
@@ -304,9 +342,120 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         return scale > 1 ? scale * (1 - 1e-9) : null;
     }
 
+    // Called under the video's lock, so it takes the sizes lock only.
+    private void OnSourceReduced(bool reduced)
+    {
+        lock (sizes)
+        {
+            reducedByBridge = reduced;
+            if (reduced)
+            {
+                keepingSize = true;
+                keepTimer!.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            }
+            else if (keepingSize)
+            {
+                if (IsFullAgainLocked())
+                {
+                    keepingSize = false;
+                }
+                else
+                {
+                    keepTimer!.Change(FullAgainWithin, Timeout.InfiniteTimeSpan);
+                }
+            }
+
+            JudgeSizeLocked();
+        }
+
+        wantedChanged.Writer.TryWrite(true);
+    }
+
+    private void StopKeepingSize()
+    {
+        lock (sizes)
+        {
+            if (reducedByBridge || !keepingSize)
+            {
+                return;
+            }
+
+            keepingSize = false;
+            JudgeSizeLocked();
+        }
+
+        wantedChanged.Writer.TryWrite(true);
+    }
+
+    private bool IsFullAgainLocked() => Math.Max(written.Width, written.Height) >= Math.Max(published.Width, published.Height);
+
+    // Outside the video's lock, with the channel's: each encoding of a size that is kept goes on being the size it was published
+    // in, as far as the smaller source allows, since the server was told those sizes.
+    private void ScaleToPublished()
+    {
+        lock (gate)
+        {
+            if (disposed || sender is not { Kind: RtpMediaKind.Video } current)
+            {
+                return;
+            }
+
+            double factor = 1;
+            double?[] scales;
+            lock (sizes)
+            {
+                if (keepingSize && published.Width != 0 && written.Width != 0)
+                {
+                    factor = Math.Min(1, Math.Max(written.Width, written.Height) / (double)Math.Max(published.Width, published.Height));
+                }
+
+                if (publishedScales is null)
+                {
+                    if (factor >= 1)
+                    {
+                        return;
+                    }
+
+                    publishedScales = new double?[current.EncodingCount];
+                    for (int i = 0; i < publishedScales.Length; i++)
+                    {
+                        publishedScales[i] = current.CurrentEncoding(i).ScaleResolutionDownBy;
+                    }
+                }
+
+                scales = publishedScales;
+                if (factor >= 1)
+                {
+                    publishedScales = null;
+                }
+            }
+
+            var rids = new string?[scales.Length];
+            for (int i = 0; i < rids.Length; i++)
+            {
+                rids[i] = current.CurrentEncoding(i).Rid;
+            }
+
+            current.UpdateEncodings(encoding =>
+            {
+                int at = Array.IndexOf(rids, encoding.Rid);
+                double? scale = factor >= 1
+                    ? scales[at]
+                    : Math.Max(1, (scales[at] ?? (1 << (scales.Length - 1 - at))) * factor);
+                return encoding with { ScaleResolutionDownBy = scale };
+            });
+        }
+    }
+
     private bool IsOutgrownLocked()
     {
         if (published.Width == 0 || written.Width == 0)
+        {
+            return false;
+        }
+
+        // A smaller source is the same one, asked for less.
+        if (keepingSize && Math.Max(written.Width, written.Height) <= Math.Max(published.Width, published.Height))
         {
             return false;
         }
@@ -387,10 +536,12 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 {
                     // A sender of another kind is refused when the pipeline starts; it is asked nothing here.
                     peerSender = sender is { Kind: RtpMediaKind.Video } ? sender : null;
+                    publishedScales = null;
                     ApplyPeerSizeLocked();
                 }
 
                 ApplyPeerPauseLocked();
+                wantedChanged.Writer.TryWrite(true);
             }
 
             if (!ReferenceEquals(receive?.Receiver, receiver))
@@ -543,6 +694,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
 
         route.AttachReceiveWanted(null);
         route.AttachSourceSize(null);
+        route.AttachSourceReduced(null);
+        route.AttachPictureEnded(null);
         if (outgrowTimer is not null)
         {
             lock (sizes)
@@ -552,6 +705,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             }
 
             outgrowTimer.Dispose();
+            keepTimer!.Dispose();
         }
 
         wantedChanged.Writer.TryComplete();
@@ -584,6 +738,11 @@ public sealed class RtpVideoChannel : IAsyncDisposable
             {
                 asked = wanted;
                 askPeer?.Invoke(wanted);
+            }
+
+            if (outgrown is not null)
+            {
+                ScaleToPublished();
             }
         }
     }
@@ -724,7 +883,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         }
 
         budget.Start(this, sender!, Weight);
-        route.AttachSender(pipeline.OutboundVideo, pipeline.ForceKeyFrame, picture => pipeline.TrySendAgain(picture));
+        route.AttachSender(pipeline.OutboundVideo, pipeline.ForceKeyFrame, picture => pipeline.TrySendAgain(picture), pipeline.ForgetPicture);
         PublishLocked();
     }
 

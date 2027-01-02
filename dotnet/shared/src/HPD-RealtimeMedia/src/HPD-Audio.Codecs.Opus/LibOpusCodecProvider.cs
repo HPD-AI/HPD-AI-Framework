@@ -17,9 +17,6 @@ public sealed class LibOpusOptions
     /// </summary>
     public string? LibraryPath { get; init; }
 
-    /// <summary>Gets the encoder bitrate in bits per second. Opus speech is good from about 24 kbit/s.</summary>
-    public int Bitrate { get; init; } = 32_000;
-
     /// <summary>Gets the encoder complexity, 0 (fastest) to 10 (best).</summary>
     public int Complexity { get; init; } = 9;
 
@@ -49,6 +46,9 @@ public sealed class LibOpusOptions
 /// </remarks>
 public sealed unsafe class LibOpusCodecProviderFactory : IOpusCodecProviderFactory, IDisposable
 {
+    private const int DefaultSpeechBitrate = 32_000;
+    private const int DefaultMusicBitrate = 96_000;
+
     private readonly LibOpusOptions options;
     private readonly LibOpusNative native;
 
@@ -118,25 +118,35 @@ public sealed unsafe class LibOpusCodecProviderFactory : IOpusCodecProviderFacto
         in AudioFormat inputFormat,
         in EncodedAudioFormat outputFormat,
         OpusCodecOptions options,
+        AudioEncodingOptions encoding,
         out IOpusEncoderProvider provider)
     {
+        ArgumentNullException.ThrowIfNull(encoding);
+        encoding.Validate();
         provider = null!;
         if (!IsSupportedRate(inputFormat.SampleRate) || inputFormat.ChannelCount is not (1 or 2))
         {
             return false;
         }
 
-        IntPtr encoder = native.CreateEncoder(inputFormat.SampleRate, inputFormat.ChannelCount, LibOpusNative.ApplicationVoip, out int error);
+        // Music gets libopus' general audio mode, at its own rate, and is sent through every silence: DTX is a permission of
+        // the peer, not a demand.
+        bool music = encoding.Content == AudioContent.Music;
+        int bitrate = encoding.Bitrate ?? (music ? DefaultMusicBitrate : DefaultSpeechBitrate);
+        IntPtr encoder = native.CreateEncoder(
+            inputFormat.SampleRate, inputFormat.ChannelCount, music ? LibOpusNative.ApplicationAudio : LibOpusNative.ApplicationVoip, out int error);
         if (encoder == IntPtr.Zero || error != LibOpusNative.Ok)
         {
             return false;
         }
 
         bool fec = TryGetBoolean(outputFormat, EncodedAudioParameter.OpusUseInBandFec);
-        bool dtx = TryGetBoolean(outputFormat, EncodedAudioParameter.OpusDtx);
-        if (native.EncoderCtl(encoder, LibOpusNative.SetBitrateRequest, this.options.Bitrate) != LibOpusNative.Ok ||
+        bool dtx = !music && TryGetBoolean(outputFormat, EncodedAudioParameter.OpusDtx);
+        if (native.EncoderCtl(encoder, LibOpusNative.SetBitrateRequest, bitrate) != LibOpusNative.Ok ||
             native.EncoderCtl(encoder, LibOpusNative.SetComplexityRequest, this.options.Complexity) != LibOpusNative.Ok ||
-            native.EncoderCtl(encoder, LibOpusNative.SetInbandFecRequest, fec ? 1 : 0) != LibOpusNative.Ok ||
+            !TrySetInBandFec(encoder, fec, music) ||
+            // Told from the first packet: left to find out, libopus codes music as speech for its first few hundred milliseconds.
+            (music && native.EncoderCtl(encoder, LibOpusNative.SetSignalRequest, LibOpusNative.SignalMusic) != LibOpusNative.Ok) ||
             native.EncoderCtl(encoder, LibOpusNative.SetPacketLossPercRequest, fec ? this.options.ExpectedPacketLossPercent : 0) != LibOpusNative.Ok ||
             native.EncoderCtl(encoder, LibOpusNative.SetDtxRequest, dtx ? 1 : 0) != LibOpusNative.Ok)
         {
@@ -144,9 +154,15 @@ public sealed unsafe class LibOpusCodecProviderFactory : IOpusCodecProviderFacto
             return false;
         }
 
-        provider = new LibOpusEncoderProvider(native, encoder, inputFormat, outputFormat, this.options.Bitrate);
+        provider = new LibOpusEncoderProvider(native, encoder, inputFormat, outputFormat, bitrate);
         return true;
     }
+
+    // The plain setting makes libopus leave its music coding for its speech coding once it plans for loss, to have FEC to
+    // send. Value 2 (libopus 1.5) adds FEC without that; an older library refuses it and takes the plain one.
+    private bool TrySetInBandFec(IntPtr encoder, bool fec, bool music) =>
+        (fec && music && native.EncoderCtl(encoder, LibOpusNative.SetInbandFecRequest, 2) == LibOpusNative.Ok) ||
+        native.EncoderCtl(encoder, LibOpusNative.SetInbandFecRequest, fec ? 1 : 0) == LibOpusNative.Ok;
 
     /// <summary>Releases the library handle. Providers created earlier must be disposed first.</summary>
     public void Dispose()
@@ -367,6 +383,9 @@ internal sealed unsafe class LibOpusNative : IDisposable
     internal const int Ok = 0;
     internal const int BufferTooSmall = -2;
     internal const int ApplicationVoip = 2048;
+    internal const int ApplicationAudio = 2049;
+    internal const int SetSignalRequest = 4024;
+    internal const int SignalMusic = 3002;
     internal const int SetBitrateRequest = 4002;
     internal const int GetBitrateRequest = 4003;
     internal const int SetComplexityRequest = 4010;

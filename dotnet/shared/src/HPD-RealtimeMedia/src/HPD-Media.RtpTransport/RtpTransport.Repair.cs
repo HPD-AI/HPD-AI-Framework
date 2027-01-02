@@ -153,17 +153,6 @@ public sealed partial class RtpTransport
         return retransmissionBudget!;
     }
 
-    /// <summary>Gets a value indicating whether the peer shows it hears our RTCP: a round trip measured from our sender reports or our RRTR (RFC 5506 section 4.2.1).</summary>
-    internal bool PeerHearsOurRtcp
-    {
-        get
-        {
-            long now = time.GetTimestamp();
-            return Fresh(Volatile.Read(ref sampleSr), Volatile.Read(ref sampleSrAt), now, out _) ||
-                Fresh(Volatile.Read(ref sampleXr), Volatile.Read(ref sampleXrAt), now, out _);
-        }
-    }
-
     /// <summary>Logs a callback of the transport's user that threw, once per call; the transport carries on.</summary>
     internal void OnCallbackFailed(string callback, Exception exception) => RtpTransportLog.CallbackFailed(logger, callback, exception.GetType().Name);
 

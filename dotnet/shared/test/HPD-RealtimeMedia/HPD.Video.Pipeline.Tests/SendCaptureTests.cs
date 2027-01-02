@@ -296,6 +296,45 @@ public sealed class SendCaptureTests
 
     // Design section 6.2, first row: the allocation is paused, or CanSend is false.
     [Fact]
+    public void ASourceThatWasLate_CatchesUpToItsAverage_WithoutLosingAFrame()
+    {
+        // 30 a second, but every tenth frame comes 60 ms late and the ones after it with it or on time.
+        var limit = new FrameRateLimit();
+        for (int i = 0; i < 300; i++)
+        {
+            double late = (i % 10) switch { 7 => 60, 8 => 28, _ => 0 };
+            Assert.True(limit.Take(Ms((i * 1000 / 30d) + late), 30), $"frame {i}");
+        }
+    }
+
+    [Theory]
+    [InlineData(30.0, 60.0, 38)] // what the credit of 250 ms gives beside the 30 of the second
+    [InlineData(5.0, 30.0, 7)] // below 4 a second and a little above, one interval or 250 ms
+    public void AfterAPause_TheSourceMaySpendTheCreditOnly(double wanted, double source, int most)
+    {
+        var limit = new FrameRateLimit();
+        Assert.True(limit.Take(TimeSpan.Zero, wanted));
+        int taken = 0;
+        for (int i = 0; i < source; i++)
+        {
+            taken += limit.Take(Ms(10_000 + (i * 1000 / source)), wanted) ? 1 : 0;
+        }
+
+        Assert.InRange(taken, (int)wanted, most);
+    }
+
+    [Fact]
+    public void AClockThatJumpsBack_OrARateThatRises_StartsThePaceAnew()
+    {
+        var limit = new FrameRateLimit();
+        Assert.True(limit.Take(TimeSpan.FromSeconds(50), 30));
+        Assert.True(limit.Take(TimeSpan.FromSeconds(1), 30));
+        Assert.False(limit.Take(TimeSpan.FromSeconds(1) + Ms(16), 30));
+        Assert.True(limit.Take(TimeSpan.FromSeconds(2), 1));
+        Assert.True(limit.Take(TimeSpan.FromSeconds(2) + Ms(34), 30));
+    }
+
+    [Fact]
     public async Task WhileTheSenderCannotSend_TheNewestFrameIsKept_AndSentOnResumeWithoutAKeyFrame()
     {
         await using SendRig rig = await SendRig.CreateAsync();
@@ -322,6 +361,29 @@ public sealed class SendCaptureTests
         Assert.Equal(sent + 1, rig.Frames.Count);
         Assert.Equal(2, rig.Codecs.Inputs[^1].FirstSample);
         Assert.False(rig.IsKeyFrame(rig.Frames[^1]));
+    }
+
+    // Design V-S8 section 5.4: the transport holds its RTP while the path is silent, and the peer lacks what came before.
+    [Fact]
+    public async Task AfterTheTransportHeldItsMedia_TheNewestFrameIsSentAsAKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.2);
+        int sent = rig.Frames.Count;
+
+        rig.Transport.SetMediaHeld(true);
+        await rig.RunAsync(50);
+        await rig.WriteAsync(level: 2);
+        await rig.RunAsync(3000);
+
+        Assert.False(rig.Sender.CanSend);
+        Assert.Equal(sent, rig.Frames.Count);
+
+        rig.Transport.SetMediaHeld(false);
+        await rig.RunAsync(200);
+
+        Assert.Equal(sent + 1, rig.Frames.Count);
+        Assert.True(rig.IsKeyFrame(rig.Frames[^1]));
     }
 
     [Fact]
@@ -424,6 +486,43 @@ public sealed class SendCaptureTests
 
         Assert.True(rig.Codecs.Inputs.Count > encoded);
         Assert.True(rig.Codecs.Inputs[encoded].KeyFrame);
+    }
+
+    [Fact]
+    public async Task AForgottenPicture_IsNotRepeated_AndTheNextOneStartsWithAKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.3);
+        await rig.RunAsync(1500);                          // a still source repeats
+        int encoded = rig.Codecs.Inputs.Count;
+
+        rig.Half.ForgetPicture();
+        await rig.RunAsync(5000);
+
+        Assert.Equal(encoded, rig.Codecs.Inputs.Count);
+
+        await rig.WriteAsync();
+        await rig.RunAsync(100);
+
+        Assert.True(rig.Codecs.Inputs.Count > encoded);
+        Assert.True(rig.Codecs.Inputs[encoded].KeyFrame);
+    }
+
+    [Fact]
+    public async Task AForgottenPicture_ThatStillWaitedToBeEncoded_IsNeverSent()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.3);
+        int encoded = rig.Codecs.Inputs.Count;
+        using var pool = new RecyclingVideoFramePool();
+        OwnedVideoFrame waiting = pool.Rent(new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 640, Height = 360 });
+        Assert.True(rig.Half.TryWrite(waiting));
+
+        rig.Half.ForgetPicture();
+        await rig.RunAsync(2000);
+
+        Assert.Equal(encoded, rig.Codecs.Inputs.Count);
+        Assert.Throws<ObjectDisposedException>(() => _ = waiting.Lease.Memory);
     }
 
     [Fact]

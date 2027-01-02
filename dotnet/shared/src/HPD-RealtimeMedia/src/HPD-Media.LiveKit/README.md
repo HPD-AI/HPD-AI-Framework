@@ -133,7 +133,8 @@ LiveKitLocalTrack camera = await room.PublishTrackAsync(new LiveKitVideoTrackOpt
 
 The server asks for the sizes somebody watches (`SubscribedQualityUpdate`). The room client turns the other encodings off
 on the sender (`RtpSuspendReason.NotWatched`), and reports when nobody watches the track at all
-(`LiveKitLocalTrack.IsWatched`, `LiveKitLocalTrackWatchedChangedEvent`). After a rejoin every size is on until the server
+(`LiveKitLocalTrack.IsWatched`, `LiveKitLocalTrackWatchedChangedEvent`). `LargestWatchedEncoding` is the index of the
+largest one asked for, and the event also says when that changes. After a rejoin every size is on until the server
 says otherwise.
 
 A subscribed video track starts disabled: the server sends nothing until `SetTrackSettingsAsync` says what is wanted
