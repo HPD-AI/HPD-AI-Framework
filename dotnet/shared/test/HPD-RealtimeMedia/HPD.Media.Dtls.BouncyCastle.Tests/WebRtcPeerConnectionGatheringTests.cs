@@ -285,15 +285,15 @@ public sealed partial class WebRtcPeerConnectionTests
         };
         await using WebRtcCall call = await WebRtcCall.OfferAsync(callOptions);
         await using WebRtcPeerConnection browser = WebRtcPeerConnection.Create(Options(PcmuOnly));
-        WebRtcRemoteOfferResult remote = await browser.SetRemoteOfferAsync(call.LocalDescription);
+        WebRtcRemoteOfferResult remote = await browser.SetRemoteOfferAsync(call.LocalDescription.Sdp);
         Assert.Single(remote.Added).Direction = SdpMediaDirection.SendRecv;
         await browser.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
-        await call.AcceptAnswerAsync((await browser.CreateAnswerAsync()).Sdp);
+        await call.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (await browser.CreateAnswerAsync()).Sdp });
         await Task.WhenAll(call.WaitForConnectedAsync(), browser.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         string described = call.PeerConnection.CanonicalName;
         uint ssrc = Assert.Single(call.PeerConnection.Transceivers).Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault();
-        Assert.Equal(described, SdpCname(call.LocalDescription, ssrc));
+        Assert.Equal(described, SdpCname(call.LocalDescription.Sdp, ssrc));
         Assert.Equal(described, call.PeerConnection.Transport.CanonicalName);
     }
 

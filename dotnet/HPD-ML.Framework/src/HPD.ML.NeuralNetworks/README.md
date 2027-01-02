@@ -65,8 +65,8 @@ var model = (ILearner.MinMaxNormalize("Age")
     | ILearner.NeuralNetwork("Left", () => new ChurnNet()))
     .Fit(train, validation: check);
 
-var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));  // a table of one row
-Console.WriteLine($"Leaves: {answer.ReadYesNo("PredictedLabel")[0]}, how likely: {answer.ReadSingles("Probability")[0]:P0}");
+var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));  // one row, asked column by column
+Console.WriteLine($"Leaves: {answer.Get<bool>("PredictedLabel")}, how likely: {answer.Get<float>("Probability"):P0}");
 ```
 
 - `MinMaxNormalize` brings `Age` to between 0 and 1. A network starts with small random weights and changes them in small steps, so it
@@ -156,7 +156,8 @@ unless you say so.
 - `ClipTotal`, `BatchParts` and checkpoints work with it. With `BatchParts`, the used rows of the batches are kept until the
   update, and the rows of any of them change.
 - An optimizer of your own gets the used rows alone as its `weight`, `gradient` and `memory`. A row can be there more than
-  once, so it must treat each row by itself. The same holds for `Gradients.Each`.
+  once, so it must treat each row by itself, or say in `TakesRows` that it needs a table as a whole. The same holds for
+  `Gradients.Each`.
 - What still grows with the table: its memory, a checkpoint, saving, and keeping the best weights after an epoch.
 
 ### Muon
@@ -178,7 +179,7 @@ var withMuon = new NetworkOptions
 | The forest cover table (Covertype), 3 layers of 256, 5,000 steps | 0.319 ± 0.001 | 0.278 ± 0.002 |
 
 - It works on the matrices of layers and on the filters of convolutions. Biases, normalizations and the tables of `Embedding`
-  go to the `Adam` given as `others`.
+  go to `others`: an `Adam` if left out, or any optimizer that was not made with `Optimizer.For`.
 - Its rate is about how far a matrix moves in one step, whatever the size of its gradient. So it is chosen apart from Adam's.
   Try 0.01 to 0.03.
 - **A step costs more.** It multiplies matrices more than ten times for each weight. For the table above, with batches of 128
@@ -187,6 +188,24 @@ var withMuon = new NetworkOptions
 - With `OnlyUsedRows`, set on `Muon` itself, the tables that `others` works on change in their used rows. A matrix that `Muon`
   works on is always changed as a whole.
 - Not measured: filters of convolutions, other networks, other data, longer runs.
+
+### Plain SGD
+
+`Sgd` moves every weight against its gradient, with momentum if you give one:
+
+```csharp
+var withSgd = new NetworkOptions
+{
+    Optimizer = () => new Sgd(Rate.Cosine(0.1f, warmupSteps: 100), momentum: 0.9f, nesterov: true, decay: 1e-4f)
+};
+```
+
+- With momentum, m = momentum × m + gradient is remembered for every weight, and the step is m, or gradient + momentum × m
+  with `nesterov`. The weight becomes weight − rate × (step + decay × weight). Without momentum nothing is remembered.
+- The rate is 0.01 if left out. It is not kept in m, as in PyTorch. Momentum is from 0 to below 1.
+- `decay` means what it means in `Adam`: apart from the gradient, on the same weights. PyTorch's SGD adds it to the
+  gradient instead and decays every weight, so with decay the two give other numbers; without it, the same.
+- It also serves inside `Muon`: `new Muon(0.02f, others: new Sgd(0.1f, momentum: 0.9f))`.
 
 ### Different parts of a network
 
@@ -275,7 +294,11 @@ A long training can be stopped: the computer restarts, or you press Ctrl+C. Name
 
 ```csharp
 var saved = new NetworkOptions { Epochs = 200, Seed = 1, Checkpoints = new("runs/churn") { EveryMinutes = 5 } };
-var resumable = ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved).Fit(train);
+var resumable = (ILearner.MinMaxNormalize("Age")
+    | ILearner.OneHotEncode("City")
+    | ITransform.Concatenate("Features", "Age", "City")
+    | ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved))
+    .Fit(train);
 ```
 
 Run the same program again and it goes on from the last checkpoint. It ends with the same weights, to the last bit, as a run
@@ -288,8 +311,8 @@ folder or name another one. Each run needs a folder of its own.
   started with.
 - You may ask for more `Epochs`, and it trains the further ones. A run that stopped early stays stopped. Fewer epochs than were
   already trained are an error.
-- **Not checked:** the code of your network (beyond the names and sizes of its weights), the code of your own loop, and the
-  settings of an optimizer of your own.
+- **Not checked:** the code of your network (beyond the names and sizes of its weights), the code of your own loop and of
+  your own optimizer, and what an optimizer of your own does not get as a setting.
 - Photos are read once more at the start, to recognize them.
 - A checkpoint is written beside the old one and renamed into place, and the one before it is kept. A damaged checkpoint gives
   way to the one before.
@@ -504,19 +527,36 @@ public partial class CarefulNet : Module
 ```
 
 A *gradient* says for every weight which way makes the loss larger. An *optimizer* turns gradients into new weights. The ordinary one is
-`Adam`. Your own takes one method:
+`Adam`. Your own takes one method, and gives its rate to `Optimizer`:
 
 ```csharp
-public class Slowing(float rate) : Optimizer
+public partial class Slowing(Rate rate, float slowing = 0.01f) : Optimizer(rate)
 {
     // memory.Count is 1 at the first update, then 2, and so on. So the steps get smaller.
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
-        => weight - gradient * rate / (1f + memory.Count * 0.01f);
+        => weight - gradient * memory.Rate / (1f + memory.Count * slowing);
 }
 ```
 
 ```csharp
-var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
+var slowing = new NetworkOptions { Optimizer = () => new Slowing(Rate.Cosine(0.1f)) };
+```
+
+- `memory.Rate` is the rate of this update, so a schedule works as it does for `Adam`.
+- The class is `partial`, and its settings are after its name. The build records them, so that a checkpoint is not gone on
+  from with other settings. A setting is a number, text, true/false, an enum, a `Rate` or an optimizer.
+- `memory["name"]` is what you remember about a weight. `memory.Decays` and `memory.Multiplies` say whether `Adam` would
+  decay it and whether `Muon` would work on it.
+- An optimizer around another one gives it to `Optimizer`, which plans and records it too, and hands weights on with `Next`.
+  The two share the memory of a weight:
+
+```csharp
+public partial class Halved(Optimizer inner) : Optimizer(1, inner)
+{
+    // Its own rate, 1, is what progress reports; inner steps at its own.
+    protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
+        => Next(Inside[0], weight, gradient * 0.5f, memory);
+}
 ```
 
 For classes, the target is not one number for each class but the number of the right class of each row: scores of
@@ -675,7 +715,7 @@ The loop goes on with the same bits as one that never stopped, on the same machi
 - `Save` throws if something would be lost: a listed step that uses an optimizer you did not list, or changes a weight that is in
   none of the networks.
 - It loads into new objects, and into ones whose steps have run.
-- **Caches are not saved**; loading empties them. Nor is what an optimizer of your own keeps in fields rather than in `memory`.
+- **Caches are not saved**; loading empties them. Nor is what an optimizer of your own changes in fields rather than in `memory`.
 
 ## What a network can compute with
 
@@ -849,6 +889,9 @@ complete.
 | `HPDNN018` | `Gpu = true`, but the C# cannot be translated | Write it as one loop over the output, or give the CUDA or Metal yourself |
 | `HPDNN019` | The `Compute` of another layer is called, or one's own from a training step, a loss or what others can call | Call `Forward` |
 | `HPDNN020` | A network declares a `Forward` of its own | Name it `Compute`. The build writes the `Forward` |
+| `HPDNN021` | An optimizer is not `partial`, or is `file` | Write `partial class`, also for the classes around it |
+| `HPDNN022` | A setting of an optimizer cannot be recorded | Use a number, text, true/false, an enum, a `Rate` or an optimizer |
+| `HPDNN023` | A setting of an optimizer is not after its name | Write it after the class name: `partial class Mine(float keep) : Optimizer(0.1f)` |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

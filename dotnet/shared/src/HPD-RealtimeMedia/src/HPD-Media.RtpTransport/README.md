@@ -18,6 +18,11 @@ and nothing that belongs to one codec or one signaling protocol:
 - **Sending.** `RtpSender.Send(encoding, payload)` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when
   the encoding cannot be sent: no send direction, an inactive or suspended encoding, the circuit breaker, or no keys yet. A suppressed payload takes no
   sequence number.
+- **Holding the media.** `SetMediaHeld(true)`, for an owner that knows the peer is not there, suppresses every RTP packet,
+  resends, probes and padding included; RTCP goes on. The circuit breaker's clocks stand still, and on release they start over
+  without the reports from before, the estimate goes back to what it was before the silence, and video senders' observers are
+  told (`SendingReleased`) so that a keyframe goes first. `KeepEstimateOnSameAddresses` keeps the estimate across a
+  `ReplacePathAsync` between the same two addresses.
 - **Video senders.** Set `IsKeyFrame` on every packet of a keyframe. `DiscardQueued` removes what the sender has waiting,
   resends included, without skipping numbers, and does nothing while a keyframe is queued; the next frame sent must then be a
   keyframe. A PLI is dropped while a keyframe is queued and for 500 ms or one round trip after a whole one left; a FIR with a new
@@ -31,7 +36,8 @@ and nothing that belongs to one codec or one signaling protocol:
 - **Congestion control** (`HPD-Media.Congestion`). With transport-wide feedback or RFC 8888 negotiated, the transport numbers
   every packet it sends, sends and reads feedback every 50 to 100 ms, and keeps a bandwidth estimate (`Bandwidth`,
   `BandwidthChanged`): a delay and loss based send-side controller with probing, a bitrate allocator that gives each sender
-  (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
+  (`RtpSenderInit.Allocation`) a share (one that is given nothing to send for 2 s leaves its share to the others until its
+  next packet), and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
   (`RtpTransportAlert.CircuitBreaker`, `CircuitBreakerTrip`). `RtpTransportOptions.Congestion` sets the start, minimum, and
   maximum bitrate and when the breaker arms.
 - **What this side can receive** (REMB, draft-alvestrand-rmcat-remb-03). Where a received codec negotiated `goog-remb` and

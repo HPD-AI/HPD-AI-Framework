@@ -473,7 +473,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         string executable = Path.IsPathFullyQualified(_spec.Command.FileName)
             ? _spec.Command.FileName
             : ResolveWindowsExecutable(_spec.Command.FileName, workingDirectory, null, environment);
-        string commandLine = string.Join(" ", _spec.Command.Arguments.Prepend(executable).Select(QuoteWindowsArgument));
+        (executable, string commandLine) = WindowsCommandLine(executable, _spec.Command.Arguments);
         cancellationToken.ThrowIfCancellationRequested();
         var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workingDirectory, environment,
             _spec.Io.MergeStandardError, confinement: null, sharedDesktop: desktop);
@@ -558,7 +558,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 string literal = workspacePath.Replace("'", "''", StringComparison.Ordinal);
                 arguments[^1] = $"New-PSDrive -Name HPDWorkspace -PSProvider FileSystem -Root '{literal}' -ErrorAction Stop | Out-Null; Set-Location HPDWorkspace: -ErrorAction Stop; {arguments[^1]}";
             }
-            string commandLine = string.Join(" ", arguments.Prepend(executable).Select(QuoteWindowsArgument));
+            (executable, string commandLine) = WindowsCommandLine(executable, arguments);
             cancellationToken.ThrowIfCancellationRequested();
             _inAppContainer = sandbox is WindowsAppContainerProfile;
             var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workspacePath,
@@ -616,11 +616,21 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
     }
 
-    internal static string QuoteWindowsArgument(string argument)
+    // Windows itself would give a batch file to cmd.exe, but in a way that is denied in an AppContainer.
+    private static (string Executable, string CommandLine) WindowsCommandLine(string executable, IReadOnlyList<string> arguments)
     {
-        if (argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"'))
-            return argument;
+        var command = HostCommand.Resolve([executable, .. arguments]);
+        bool batch = command is [_, _, _, "/c", "call", ..];
+        // A batch file takes an argument apart at these signs when it has no quotes.
+        return (command[0], string.Join(" ", command.Select((argument, index) =>
+            batch && index > 4 && argument.AsSpan().IndexOfAny("=,;") >= 0 ? AlwaysQuoteWindowsArgument(argument) : QuoteWindowsArgument(argument))));
+    }
 
+    internal static string QuoteWindowsArgument(string argument) =>
+        argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"') ? argument : AlwaysQuoteWindowsArgument(argument);
+
+    private static string AlwaysQuoteWindowsArgument(string argument)
+    {
         var quoted = new System.Text.StringBuilder().Append('"');
         int slashes = 0;
         foreach (char c in argument)

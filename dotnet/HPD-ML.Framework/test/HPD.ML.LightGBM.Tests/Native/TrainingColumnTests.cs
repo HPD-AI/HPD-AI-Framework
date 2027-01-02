@@ -32,7 +32,7 @@ public class TrainingColumnTests
         var model = new LightGbmLearner(options: Regression with { WeightColumn = "Importance" }).Fit(data);
 
         // Without the weight column: it is not needed to predict.
-        Assert.Equal(expected, model.PredictOne(("Features", new[] { 40f })).ReadSingles("Score")[0], 0.01);
+        Assert.Equal(expected, model.PredictOne(("Features", new[] { 40f })).Get<float>("Score"), 0.01);
     }
 
     [NativeFact]

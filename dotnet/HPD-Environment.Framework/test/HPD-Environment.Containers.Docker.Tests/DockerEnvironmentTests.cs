@@ -1,5 +1,6 @@
 namespace HPD.Environment.Containers.Docker.Tests;
 
+using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
 using HPD.Environment.ProviderConformance;
 using HPD.Environment.Runtime;
@@ -7,13 +8,20 @@ using HPD.Environment.Runtime;
 /// <summary>Needs a real engine and HPD_CONTAINER_IMAGE: any image with a POSIX shell.</summary>
 public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 {
-    private const string Socket = "/var/run/docker.sock";
+    /// <summary>On Windows <c>HPD_CONTAINER_ENGINE_SOCKET</c> names the engine's pipe.</summary>
+    private static readonly string Socket = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_ENGINE_SOCKET") is { Length: > 0 } named ? named : "/var/run/docker.sock";
     private static readonly string? Image = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_IMAGE");
+
+    protected override bool RunsOnLinux => true;
+
+    protected override bool OffersPorts => true;
+
+    protected override bool CommandsRunOnWindows => false;
 
     protected override void RequireProvider()
     {
         Skip.If(string.IsNullOrWhiteSpace(Image), "Set HPD_CONTAINER_IMAGE to an image with a POSIX shell.");
-        Skip.IfNot(File.Exists(Socket), "Needs a Docker engine at " + Socket);
+        Skip.IfNot(EngineSocket.Exists(Socket), "Needs a Docker engine at " + Socket);
     }
 
     protected override ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null) =>
@@ -35,6 +43,36 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         var refused = await Assert.ThrowsAnyAsync<Exception>(async () => await RunAsync(await session.ForAgentAsync(new()), "true"));
 
         Assert.Equal(2, refused.Message.Split(none).Length);
+    }
+
+    /// <summary>A made-up command line answers as Podman's engine does. Everything up to the network works with it.</summary>
+    [SkippableFact]
+    public async Task WithPodman_ASandboxWithInternet_IsRefusedInWords()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "The made-up command line is a shell script.");
+        string cli = Path.Combine(Docs, "docker"), socket = Path.Combine(Docs, "engine.sock");
+        await File.WriteAllTextAsync(socket, "");
+        await File.WriteAllTextAsync(cli, """
+            #!/bin/sh
+            case "$*" in
+              *" info "*) echo 'linux ["name=seccomp"]';;
+              *" image inspect "*) echo ARCHITECTURE;;
+              *" version "*) echo 'Podman Engine Conmon OCI Runtime (crun) Engine ';;
+              *" create "*) echo made-up;;
+              *" network "*) echo '"" is not supported: invalid network mode' >&2; exit 1;;
+            esac
+            """.ReplaceLineEndings("\n")
+            .Replace("ARCHITECTURE", RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "amd64", StringComparison.Ordinal));
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(cli, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await using var session = await OpenAsync(new DockerEnvironment("any")
+        {
+            Internet = SandboxInternet.All, Engine = new() { DockerCliPath = cli, EngineSocketPath = socket },
+        });
+
+        var refused = await Assert.ThrowsAnyAsync<Exception>(async () => await RunAsync(await session.ForAgentAsync(new()), "true"));
+
+        Assert.Contains("Podman cannot give a running container a network", refused.Message);
     }
 
     [SkippableFact]
@@ -315,6 +353,30 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         Assert.Equal((await RunAsync(writer, "cat /etc/hostname")).Output, (await RunAsync(reader, "cat /etc/hostname")).Output);
     }
 
+    /// <summary>A path of Windows has a drive, and its text files other line ends.</summary>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFolderWithASpaceInItsPath_HasTheSameBytesOnBothSides(bool copied)
+    {
+        RequireProvider();
+        string folder = Directory.CreateDirectory(Path.Combine(Docs, "my project")).FullName;
+        byte[] mixed = "one\r\ntwo\n"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(folder, "mixed.txt"), mixed);
+        var environment = Create();
+        environment.Folders["work"] = new(folder) { Copy = copied };
+        await using (var session = await OpenAsync(environment))
+        {
+            var agent = await session.ForAgentAsync(new());
+            // On Linux what the container makes is its own user's, and the test has to remove it.
+            Assert.Equal((0, "9\n"), await RunAsync(agent, "cd /workspaces/work && wc -c < mixed.txt | tr -d ' ' && cp mixed.txt back.txt && mkdir -p deep/er && printf 'x' > deep/er/f && chmod -R a+rwX deep"));
+        }
+
+        Assert.Equal(mixed, await File.ReadAllBytesAsync(Path.Combine(folder, "mixed.txt")));
+        Assert.Equal(mixed, await File.ReadAllBytesAsync(Path.Combine(folder, "back.txt")));
+        Assert.Equal("x", await File.ReadAllTextAsync(Path.Combine(folder, "deep", "er", "f")));
+    }
+
     [SkippableFact]
     public async Task ACopiedFolder_IsSharedByTheSandboxes_AndWrittenBackAtTheEnd()
     {
@@ -343,6 +405,9 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
         Assert.Equal("made\n", File.ReadAllText(Path.Combine(Project, "made.txt")));
         Assert.Equal("same", File.ReadAllText(locked));
+        Assert.True(File.GetAttributes(locked).HasFlag(FileAttributes.ReadOnly));
+        // Windows deletes no file that is read-only.
+        File.SetAttributes(locked, FileAttributes.Normal);
         if (!OperatingSystem.IsWindows())
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute,
                 File.GetUnixFileMode(Path.Combine(Project, "run.sh")));

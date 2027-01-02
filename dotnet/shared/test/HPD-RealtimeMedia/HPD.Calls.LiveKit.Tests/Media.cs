@@ -17,7 +17,7 @@ internal static class Media
     public static readonly IAudioCodecFactory Codecs = RtpAudioCodec.Combine(RealtimeMediaDefaults.LiveKit.Codecs);
 
     /// <summary>Starts an audio pipeline on a negotiated SFU transceiver: sending on it, or receiving into <paramref name="sink"/>.</summary>
-    public static AudioPipeline Start(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink)
+    public static AudioPipeline Start(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink, AudioEncodingOptions? encoding = null)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation ?? throw new InvalidOperationException($"m-line {transceiver.Mid} is not negotiated.");
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
@@ -35,6 +35,7 @@ internal static class Media
             Receivers = [transceiver.Receiver],
             MediaMap = map!,
             Codecs = Codecs,
+            Encoding = encoding ?? new(),
             InboundAudioSink = sink
         });
     }

@@ -12,9 +12,11 @@ namespace HPD.Calls.WebRTC;
 
 /// <summary>
 /// The control channel of a call with video (design V-S6 section 7.1): the data channel <c>hpd</c>, negotiated with stream
-/// id 100, which both sides open. It carries one message in both directions, what the sender of a picture is asked for: by
-/// this side from <see cref="Want"/>, and by the peer to <c>apply</c>. Each message is the whole wish for its source, so
-/// only the newest is sent. A peer without the channel is asked nothing and asks nothing.
+/// id 100, which both sides open. One message goes in both directions, what the sender of a picture is asked for: by
+/// this side from <see cref="Want"/>, and by the peer to <c>apply</c>. Another goes from this side only, that a picture it
+/// sends has ended or begun anew (<see cref="PictureEnded"/>); it is numbered, so that an older one that comes late changes
+/// nothing. Each message is the whole of what it says of its source, so only the newest is sent. A peer without the channel is
+/// asked nothing, asks nothing and is told nothing.
 /// </summary>
 internal sealed class VideoControlChannel
 {
@@ -29,8 +31,10 @@ internal sealed class VideoControlChannel
     /// <summary>More messages than this within a second close the channel.</summary>
     public const int MaxMessagesPerSecond = 20;
 
-    // Between two sends of this side, which keeps it far under the limit of the peer however often the application changes.
+    // Between two sends of this side, which keeps it far under the limit of the peer however often the application changes:
+    // at least this, and for more than two messages at once this much for each.
     private static readonly TimeSpan SendSpacing = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan MessageSpacing = TimeSpan.FromMilliseconds(75);
 
     private static readonly string[] Sources = ["camera", "screen"];
 
@@ -42,6 +46,10 @@ internal sealed class VideoControlChannel
     private readonly Lock gate = new();
     private readonly VideoReceiveWanted?[] wanted = new VideoReceiveWanted?[2];
     private readonly bool[] unsent = new bool[2];
+
+    // Of each picture this side sends: the number of its last change, 0 before the first, and whether it is over.
+    private readonly (long Number, bool Ended)[] pictures = new (long, bool)[2];
+    private readonly bool[] pictureUnsent = new bool[2];
     private readonly Channel<bool> changed = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
 
@@ -65,6 +73,18 @@ internal sealed class VideoControlChannel
         {
             wanted[(int)role] = value;
             unsent[(int)role] = true;
+        }
+
+        changed.Writer.TryWrite(true);
+    }
+
+    /// <summary>Takes that a picture this side sends ended, or began anew, to be told the peer. It does not block.</summary>
+    public void PictureEnded(RtpVideoRole role, bool ended)
+    {
+        lock (gate)
+        {
+            pictures[(int)role] = (pictures[(int)role].Number + 1, ended);
+            pictureUnsent[(int)role] = true;
         }
 
         changed.Writer.TryWrite(true);
@@ -159,12 +179,33 @@ internal sealed class VideoControlChannel
                 for (int i = 0; i < wanted.Length; i++)
                 {
                     unsent[i] = wanted[i] is not null;
+                    pictureUnsent[i] = pictures[i].Number != 0;
                 }
             }
 
             while (true)
             {
-                bool sent = false;
+                int sent = 0;
+                for (int i = 0; i < pictures.Length; i++)
+                {
+                    (long Number, bool Ended) picture;
+                    lock (gate)
+                    {
+                        if (!pictureUnsent[i])
+                        {
+                            continue;
+                        }
+
+                        pictureUnsent[i] = false;
+                        picture = pictures[i];
+                    }
+
+                    buffer.ResetWrittenCount();
+                    WritePicture(buffer, Sources[i], picture.Number, picture.Ended);
+                    await channel.SendAsync(buffer.WrittenMemory, DataChannelMessageKind.Text, cancellationToken).ConfigureAwait(false);
+                    sent++;
+                }
+
                 for (int i = 0; i < wanted.Length; i++)
                 {
                     VideoReceiveWanted value;
@@ -182,12 +223,13 @@ internal sealed class VideoControlChannel
                     buffer.ResetWrittenCount();
                     Write(buffer, Sources[i], value);
                     await channel.SendAsync(buffer.WrittenMemory, DataChannelMessageKind.Text, cancellationToken).ConfigureAwait(false);
-                    sent = true;
+                    sent++;
                 }
 
-                if (sent)
+                if (sent > 0)
                 {
-                    await Task.Delay(SendSpacing, time, cancellationToken).ConfigureAwait(false);
+                    TimeSpan spacing = sent * MessageSpacing;
+                    await Task.Delay(spacing > SendSpacing ? spacing : SendSpacing, time, cancellationToken).ConfigureAwait(false);
                 }
 
                 await changed.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
@@ -200,6 +242,17 @@ internal sealed class VideoControlChannel
         {
             // The channel closed under the send.
         }
+    }
+
+    internal static void WritePicture(IBufferWriter<byte> destination, string source, long number, bool ended)
+    {
+        using var json = new Utf8JsonWriter(destination);
+        json.WriteStartObject();
+        json.WriteString("type"u8, "video-picture"u8);
+        json.WriteString("source"u8, source);
+        json.WriteNumber("number"u8, number);
+        json.WriteBoolean("ended"u8, ended);
+        json.WriteEndObject();
     }
 
     internal static void Write(IBufferWriter<byte> destination, string source, VideoReceiveWanted value)

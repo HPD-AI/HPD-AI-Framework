@@ -91,7 +91,7 @@ public class PcaPipelineTests
 
         var rows = TestData.Column<float[]>(test, "Features");
         for (int i = 0; i < 10; i++)
-            Assert.Equal(expected[i], TestData.One<object>(loaded.PredictOne(("Features", rows[i])), output));
+            Assert.Equal(expected[i], loaded.PredictOne(("Features", rows[i])).ToTable().ReadValues(output)[0]);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class PcaPipelineTests
             | ILearner.LogisticRegression())
             .Fit(people);
 
-        Assert.True(TestData.One<bool>(model.PredictOne(("Features", new float[] { 180, 77, 84, 43 })), "PredictedLabel"));
+        Assert.True(model.PredictOne(("Features", new float[] { 180, 77, 84, 43 })).Get<bool>("PredictedLabel"));
         var pca = (PcaParameters)((PipelineParameters)model.Parameters).Learners[1];
         Assert.InRange(pca.ExplainedVarianceRatio[0], 0.9, 1);
     }

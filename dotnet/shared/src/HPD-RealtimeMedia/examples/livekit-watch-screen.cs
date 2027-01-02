@@ -3,7 +3,8 @@
 #:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
-// LiveKit watch screen: an agent that looks at the screen a person shares, a picture a second.
+// LiveKit watch screen: an agent that looks at the screen a person shares, a picture a second, and listens to
+// the sound shared with it.
 //
 // You need a LiveKit server; the header of livekit-agent.cs shows how to run one in Docker. Video also
 // needs libvpx (HPD-Video.Codecs.Vpx.Native ships it). Then run:
@@ -13,7 +14,8 @@
 // Open http://localhost:5227/ in Chrome, click Join, then Share screen, and choose a screen or a window.
 // The console prints "... shares a screen", then for the pictures it reads their size and how much of the
 // picture changed, and "... stopped sharing" when you stop. Move a window to see the figure rise. A screen
-// that stands still is printed as unchanged.
+// that stands still is printed as unchanged. Choose a tab and tick its audio to share the sound too: the agent
+// prints how loud it is once a second. It is call.ScreenAudio, apart from your voice (call.Audio).
 //
 // The agent asks for at most one picture a second, asks for nothing while nothing is shared, and never
 // asks for the camera: a video that is not read is not asked for. When the LiveKit server holds the screen
@@ -22,7 +24,9 @@
 // Settings: LiveKit__Url, LiveKit__ApiKey and LiveKit__ApiSecret, with the development server's defaults,
 // and LiveKit__Rooms__0 (default screens).
 
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
+using HPD.Audio.Primitives;
 using HPD.Calls;
 using HPD.Media.LiveKit;
 using HPD.RealtimeMedia;
@@ -48,6 +52,7 @@ builder.Services.AddCalls(async (call, ct) =>
 
     // A read that waits counts as reading, so the screen is not paused as unread while it stands still.
     Task looking = LookAsync(call.Screen, who, ct);
+    Task listening = ListenAsync(call.ScreenAudio, who, ct);
 
     bool shared = false;
     bool heldBack = false;
@@ -70,7 +75,7 @@ builder.Services.AddCalls(async (call, ct) =>
         }
     }
 
-    await looking;
+    await Task.WhenAll(looking, listening);
 })
     .AddLiveKit(livekit, options => options with { Calls = options.Calls with { Video = RealtimeMediaDefaults.Video } });
 
@@ -121,6 +126,27 @@ static async Task LookAsync(CallVideo screen, string who, CancellationToken ct)
     }
 }
 
+// Reads the shared screen's sound, which is stereo, until the call ends, and prints its peak once a second.
+static async Task ListenAsync(CallAudio sound, string who, CancellationToken ct)
+{
+    int samples = 0;
+    int peak = 0;
+    await foreach (AudioFrame frame in sound.ReadAsync(ct))
+    {
+        foreach (short sample in MemoryMarshal.Cast<byte, short>(frame.Data.Span))
+        {
+            peak = Math.Max(peak, Math.Abs((int)sample));
+        }
+
+        samples += frame.SamplesPerChannel;
+        if (samples >= frame.Format.SampleRate)
+        {
+            Console.WriteLine($"{who}'s screen sound: peak {100 * peak / 32768} %");
+            (samples, peak) = (0, 0);
+        }
+    }
+}
+
 record Join(string Url, string Token);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
@@ -149,7 +175,7 @@ partial class Program
         };
         document.getElementById('share').onclick = async () => {
           const share = !room.localParticipant.isScreenShareEnabled;
-          await room.localParticipant.setScreenShareEnabled(share);
+          await room.localParticipant.setScreenShareEnabled(share, { audio: true });
           log(share ? 'sharing' : 'stopped sharing');
         };
         </script>

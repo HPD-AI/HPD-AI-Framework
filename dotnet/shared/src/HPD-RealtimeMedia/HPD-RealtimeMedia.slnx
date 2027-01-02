@@ -18,7 +18,7 @@
     <Project Path="src/HPD-Calls/HPD-Calls.csproj" />
     <Project Path="src/HPD-Calls.Carriers/HPD-Calls.Carriers.csproj" />
     <Project Path="src/HPD-Calls.Carriers.Twilio/HPD-Calls.Carriers.Twilio.csproj" />
-    <Project Path="src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj" />
+    <Project Path="src/HPD-Calls.Bridging/HPD-Calls.Bridging.csproj" />
     <Project Path="src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj" />
     <Project Path="src/HPD-Calls.Rtp/HPD-Calls.Rtp.csproj" />
     <Project Path="src/HPD-Calls.Sip/HPD-Calls.Sip.csproj" />
@@ -91,7 +91,7 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Calls.Tests/HPD.Calls.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Calls.Carriers.Tests/HPD.Calls.Carriers.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Calls.Carriers.Twilio.Tests/HPD.Calls.Carriers.Twilio.Tests.csproj" />
-    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Bridging.Tests/HPD.Audio.Bridging.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Calls.Bridging.Tests/HPD.Calls.Bridging.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Calls.Sip.Tests/HPD.Calls.Sip.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Calls.LiveKit.Tests/HPD.Calls.LiveKit.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.VoiceActivity.Tests/HPD.Audio.VoiceActivity.Tests.csproj" />

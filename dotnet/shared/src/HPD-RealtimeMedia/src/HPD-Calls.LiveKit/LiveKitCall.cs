@@ -28,7 +28,15 @@ namespace HPD.Calls.LiveKit;
 /// <para>
 /// The call is connected once its track is published and permitted. The participant's audio starts when their microphone
 /// track arrives; before that, and while they are muted or unpublished, <see cref="CallAudio.ReadAsync"/> yields
-/// nothing: no silence is made up. The first microphone track is used; screen-share audio is not received.
+/// nothing: no silence is made up. The first microphone track is used.
+/// </para>
+/// <para>
+/// <b>The screen's sound</b> (<see cref="Call.ScreenAudio"/>) goes with video, unless
+/// <see cref="RtpVideoOptions.ScreenAudio"/> turns it off: 48 kHz stereo, encoded as music. The participant's screen-share
+/// audio track is received into it, apart from the voice. It is published with the first write, up to 1 s being held until
+/// the server has the track. A server that does not allow it, or takes it back, ends
+/// <see cref="CallAudioState.CanSend"/> of that audio and nothing else. It shares a stream with the screen, which a browser
+/// holds in step under the same condition as voice and camera.
 /// </para>
 /// <para>
 /// <b>Video</b> (<see cref="LiveKitCallOptions.Video"/>). <see cref="Call.Video"/> receives the participant's camera and
@@ -101,8 +109,14 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     private Task worker = Task.CompletedTask;
     private volatile LiveKitParticipant participant;
     private readonly LiveKitPublisher publisher;
+    private readonly LiveKitPublisher.LiveKitAudioPublication voice;
     private readonly LiveKitCallVideo? camera;
     private readonly LiveKitCallVideo? screen;
+    private readonly LiveKitPublisher.LiveKitScreenAudio? screenSound;
+
+    // A timeline takes the sources of one canonical name, and a screen and its sound have their own: they are a stream
+    // apart from voice and camera. Both timelines count from when the call connected.
+    private readonly RtpCaptureTimeline screenTimeline;
     private volatile bool speaking;
     private volatile bool recovering;
     private int quality = -1;
@@ -134,11 +148,8 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     private string? dialStatus;
 
     // ---- worker state: touched only by the input worker ----
-    private AudioPipeline? inbound;
-    private LiveKitRemoteTrack? inboundTrack;
-    private long receivedBefore;
-    private long droppedBefore;
-    private long lostBefore;
+    private readonly InboundAudio voiceIn;
+    private readonly InboundAudio? screenSoundIn;
 
     internal LiveKitCall(
         string id,
@@ -160,8 +171,11 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         Cid = LiveKitMedia.TrackCid(id);
         LogScope = new LiveKitCallScope(id, identity.Route, direction);
         ending = lifetime.Token;
-        CreateAudioEndpoints(LiveKitMedia.EndpointFormat, canReceive: true, canSend: true);
-        publisher = new LiveKitPublisher(room, options, this, Cid, ending, logger);
+        Voice.Route.CreateEndpoints(LiveKitMedia.EndpointFormat, canReceive: true, canSend: true);
+        publisher = new LiveKitPublisher(room, options, this, ending, logger);
+        voice = publisher.CreateAudio(Voice, Cid, options.Audio.Encoding, options.Dtmf, OnSendReady, FailPublishing);
+        screenTimeline = new RtpCaptureTimeline(TimeProvider);
+        voiceIn = new InboundAudio(Voice, LiveKitTrackSource.Microphone);
         if (LiveKitMedia.VideoOf(options) is { } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
@@ -177,11 +191,27 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
                 SupportVideo(Screen, video.InboundFrameCapacity), video, RtpVideoRole.Screen, budget,
                 (screenCid, LiveKitMedia.TrackCid("screen2:" + id)), name, screenCid,
                 changed => Post(new WantedChangedInput(changed)));
+
+            if (video.ScreenAudio is { } sound)
+            {
+                // Nothing of it passes the voice's sink or its detector of phone keys.
+                RtpAudioChannel channel = CreateAudioChannel(ScreenAudio);
+                channel.Route.SetInboundOptions(sound.InboundAudioSink, sound.InboundFrameCapacity);
+                channel.Route.CreateEndpoints(LiveKitMedia.ScreenEndpointFormat, canReceive: false, canSend: false);
+                screenSound = publisher.CreateScreenAudio(channel, LiveKitMedia.TrackCid("screenaudio:" + id), sound.Encoding, name, screenCid);
+                screenSoundIn = new InboundAudio(channel, LiveKitTrackSource.ScreenShareAudio);
+            }
         }
     }
 
     /// <inheritdoc />
     protected override TimeProvider TimeProvider => room.TimeProvider;
+
+    /// <summary>
+    /// Gets the kinds of media the call carries: <see cref="CallMediaKinds.Audio"/>, and <see cref="CallMediaKinds.Video"/>
+    /// when the room's calls have <see cref="LiveKitCallOptions.Video"/>.
+    /// </summary>
+    public override CallMediaKinds Media => LiveKitMedia.KindsOf(options);
 
     /// <summary>Gets the room the call is in.</summary>
     public LiveKitRoom Room => room;
@@ -430,8 +460,8 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     {
         get
         {
-            AudioPipeline? receiving = Volatile.Read(ref inbound);
-            AudioPipeline? sending = Pipeline;
+            AudioPipeline? receiving = Voice.ReceivingPipeline;
+            AudioPipeline? sending = Voice.Pipeline;
 
             // The estimate is the room's: one peer connection carries every call in the room, so every call reports the same one. LiveKit
             // negotiates congestion feedback for video only, so on an audio-only room the state stays NoFeedback and the target is only the
@@ -444,20 +474,6 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
                 AvailableBitrate = bandwidth is { State: not BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null
             };
         }
-    }
-
-    /// <summary>
-    /// Gets the audio counters: packets received, dropped and lost from the participant's track (across track changes).
-    /// </summary>
-    protected override AudioStatistics ReadAudioStatistics()
-    {
-        AudioPipeline? receiving = Volatile.Read(ref inbound);
-        return new AudioStatistics
-        {
-            ReceivedPackets = Interlocked.Read(ref receivedBefore) + (receiving?.ReceivedRtpPackets ?? 0),
-            DroppedPackets = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0),
-            LostPackets = Interlocked.Read(ref lostBefore) + (receiving?.LostRtpPackets ?? 0)
-        };
     }
 
     /// <summary>
@@ -575,10 +591,10 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     /// Gets the outbound audio dropped because the room's media was down (sessions being recovered), across every gap so
     /// far; the playback timeline reports it as not played.
     /// </summary>
-    internal TimeSpan OutboundAudioDropped => publisher.OutboundAudioDropped;
+    internal TimeSpan OutboundAudioDropped => voice.OutboundDropped;
 
     /// <summary>Gets the call's published sound track, or null before the server published it.</summary>
-    internal LiveKitLocalTrack? PublishedTrack => publisher.AudioTrack;
+    internal LiveKitLocalTrack? PublishedTrack => voice.Track;
 
     /// <summary>Gets the log scope of the call's lines.</summary>
     internal LiveKitCallScope LogScope { get; }
@@ -616,7 +632,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
 
     internal void OnTrackRefused(LiveKitTrackInfo track, LiveKitTrackRefusal refusal)
     {
-        if (track.Type == LiveKitTrackType.Audio)
+        if (track.Type == LiveKitTrackType.Audio && track.Source != LiveKitTrackSource.ScreenShareAudio)
         {
             Volatile.Write(ref trackRefusal, (int)refusal);
         }
@@ -661,10 +677,10 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     /// <summary>The server holds a track back, or sends it again.</summary>
     internal void OnStreamState(string trackSid, bool paused) => Post(new StreamStateInput(trackSid, paused));
 
-    /// <summary>The server took back one of the call's tracks: a picture stops being sent, the sound ends the call.</summary>
+    /// <summary>The server took back one of the call's tracks: a picture or the screen's sound stops being sent, the voice ends the call.</summary>
     internal void OnTrackUnpublishedByServer(LiveKitLocalTrack track)
     {
-        if (!publisher.OnVideoUnpublished(track.Cid))
+        if (!publisher.OnUnpublished(track.Cid))
         {
             _ = HangUpAsync(CallEnd.RemoteHungUp);
         }
@@ -792,14 +808,19 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         inputs.Writer.TryComplete();
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await publisher.DisposeVideosAsync().ConfigureAwait(false);
+        await publisher.DisposeLaterPublicationsAsync().ConfigureAwait(false);
 
-        if (DetachPipeline() is { } sending)
+        if (Voice.DetachPipeline() is { } sending)
         {
             await sending.DisposeAsync().ConfigureAwait(false);
         }
 
-        await StopInboundAsync().ConfigureAwait(false);
+        await StopInboundAsync(voiceIn).ConfigureAwait(false);
+        if (screenSoundIn is not null)
+        {
+            await StopInboundAsync(screenSoundIn).ConfigureAwait(false);
+        }
+
         bool remove;
         lock (legGate)
         {
@@ -916,7 +937,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         try
         {
             using Activity? activity = StartPublishActivity();
-            await publisher.PublishAudioAsync(new LiveKitTrackOptions
+            await voice.PublishAsync(new LiveKitTrackOptions
             {
                 Cid = Cid,
                 Name = LiveKitMedia.TrackName(who.Identity),
@@ -926,7 +947,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
                 // With a camera the voice names its stream, which the picture shares.
                 StreamId = camera is null ? null : Cid
             }, cancellationToken).ConfigureAwait(false);
-            activity?.SetTag("livekit.track.sid", publisher.AudioTrack?.Sid);
+            activity?.SetTag("livekit.track.sid", voice.Track?.Sid);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -955,27 +976,19 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
 
     LiveKitCallScope ILiveKitPublisherHost.LogScope => LogScope;
 
-    AudioPipeline? ILiveKitPublisherHost.Pipeline => Pipeline;
-
     bool ILiveKitPublisherHost.IsClosing => IsClosing;
 
     RtpCaptureTimeline ILiveKitPublisherHost.Timeline => CaptureTimeline;
 
-    void ILiveKitPublisherHost.Attach(AudioPipeline sending) => SetPipeline(sending);
+    RtpCaptureTimeline ILiveKitPublisherHost.ScreenTimeline => screenTimeline;
 
-    Task ILiveKitPublisherHost.PauseAudioAsync(CancellationToken cancellationToken) => PauseOutboundAudioForCallKindAsync(cancellationToken).AsTask();
-
-    void ILiveKitPublisherHost.AttachGap(LiveKitOutboundGap gap) => AttachOutbound(gap, gap);
-
-    void ILiveKitPublisherHost.ResumeAudio() => ResumeOutboundAudioForCallKind();
-
-    void ILiveKitPublisherHost.OnSendReady()
+    private void OnSendReady()
     {
         sendReady = true;
         TryConnect();
     }
 
-    void ILiveKitPublisherHost.FailPublishing(CallFailure failure, string message) => Fail(failure, message);
+    private void FailPublishing(CallFailure failure, string message) => Fail(failure, message);
 
     /// <summary>
     /// Connects the call once it can send (caller holds the gate): an inbound call at once, a dialed call once the phone
@@ -989,7 +1002,9 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         }
 
         CaptureTimeline.Connected();
-        OpenOutbound();
+        screenTimeline.Connected();
+        Voice.Route.OpenOutbound();
+        screenSound?.Start();
         SetConnected();
         camera?.Channel.Start();
         screen?.Channel.Start();
@@ -1103,7 +1118,7 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
         }
     }
 
-    /// <summary>Starts receiving the participant's microphone track, unless one is already received (the first one is used).</summary>
+    /// <summary>Starts receiving a track of the participant, unless one of its source is already received (the first one is used).</summary>
     private async Task AttachAsync(LiveKitRemoteTrack track, CancellationToken cancellationToken)
     {
         if (track.Kind == LiveKitTrackType.Video)
@@ -1117,7 +1132,8 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
             return;
         }
 
-        if (inboundTrack is not null || track.Info.Source != LiveKitTrackSource.Microphone || track.Transceiver.IsStopped)
+        InboundAudio? inbound = InboundFor(track.Info.Source);
+        if (inbound is null || inbound.Track is not null || track.Transceiver.IsStopped)
         {
             return;
         }
@@ -1138,10 +1154,10 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
             Receivers = [track.Receiver],
             MediaMap = map,
             Codecs = room.Codecs,
-            InboundAudioSink = PipelineInboundAudioSink,
+            InboundAudioSink = inbound.Channel.InboundSink,
             JitterBuffer = options.JitterBuffer,
             Dtmf = options.Dtmf,
-            CaptureTimeline = CaptureTimeline,
+            CaptureTimeline = inbound == screenSoundIn ? screenTimeline : CaptureTimeline,
             LoggerFactory = room.LoggerFactory
         });
 
@@ -1151,12 +1167,17 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
             return;
         }
 
-        Volatile.Write(ref inbound, receiving);
-        inboundTrack = track;
+        inbound.Channel.SetReceivingPipeline(receiving);
+        inbound.Track = track;
+        if (inbound == screenSoundIn)
+        {
+            screenSound!.SetReceiving(true);
+        }
+
         LiveKitAudioLog.CallAudioStarted(logger, Id, track.TrackSid, track.Mid);
     }
 
-    /// <summary>Stops receiving a track that stopped arriving, and receives another microphone track of the participant if one arrives.</summary>
+    /// <summary>Stops receiving a track that stopped arriving, and receives another of the participant's of the same source if one arrives.</summary>
     private async Task DetachAsync(LiveKitRemoteTrack track, LiveKitTrackEndReason reason, CancellationToken cancellationToken)
     {
         if (track.Kind == LiveKitTrackType.Video)
@@ -1177,42 +1198,46 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
             return;
         }
 
-        if (inboundTrack is not { } current ||
-            !string.Equals(current.TrackSid, track.TrackSid, StringComparison.Ordinal) ||
-            !string.Equals(current.Mid, track.Mid, StringComparison.Ordinal))
+        InboundAudio? inbound = voiceIn.Receives(track) ? voiceIn : screenSoundIn?.Receives(track) == true ? screenSoundIn : null;
+        if (inbound is null)
         {
             return;
         }
 
         LiveKitAudioLog.CallAudioStopped(logger, Id, track.TrackSid, reason);
-        await StopInboundAsync().ConfigureAwait(false);
+        await StopInboundAsync(inbound).ConfigureAwait(false);
         foreach (LiveKitRemoteTrack other in room.RemoteTracksOf(participant.Identity))
         {
             if (!string.Equals(other.TrackSid, track.TrackSid, StringComparison.Ordinal) || !string.Equals(other.Mid, track.Mid, StringComparison.Ordinal))
             {
                 await AttachAsync(other, cancellationToken).ConfigureAwait(false);
-                if (inboundTrack is not null)
+                if (inbound.Track is not null)
                 {
                     break;
                 }
             }
         }
+
+        if (inbound.Track is null && inbound == screenSoundIn)
+        {
+            screenSound!.SetReceiving(false);
+        }
     }
 
-    private async Task StopInboundAsync()
+    private async Task StopInboundAsync(InboundAudio inbound)
     {
-        AudioPipeline? receiving = Interlocked.Exchange(ref inbound, null);
-        inboundTrack = null;
+        AudioPipeline? receiving = inbound.Channel.SetReceivingPipeline(null);
+        inbound.Track = null;
         if (receiving is null)
         {
             return;
         }
 
-        Interlocked.Add(ref receivedBefore, receiving.ReceivedRtpPackets);
-        Interlocked.Add(ref droppedBefore, receiving.DroppedRtpPackets);
-        Interlocked.Add(ref lostBefore, receiving.LostRtpPackets);
         await receiving.DisposeAsync().ConfigureAwait(false);
     }
+
+    private InboundAudio? InboundFor(LiveKitTrackSource source) =>
+        source == voiceIn.Source ? voiceIn : source == screenSoundIn?.Source ? screenSoundIn : null;
 
     private void RaiseParticipantChanged(LiveKitParticipant changed)
     {
@@ -1300,4 +1325,18 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     private sealed record WantedChangedInput(LiveKitCallVideo Video) : CallInput;
 
     private sealed record StreamStateInput(string TrackSid, bool Paused) : CallInput;
+
+    // One audio of the call as it is received: the source it takes, and the participant's track received now.
+    private sealed class InboundAudio(RtpAudioChannel channel, LiveKitTrackSource source)
+    {
+        public RtpAudioChannel Channel => channel;
+
+        public LiveKitTrackSource Source => source;
+
+        public LiveKitRemoteTrack? Track { get; set; }
+
+        public bool Receives(LiveKitRemoteTrack other) =>
+            Track is { } current && string.Equals(current.TrackSid, other.TrackSid, StringComparison.Ordinal) &&
+            string.Equals(current.Mid, other.Mid, StringComparison.Ordinal);
+    }
 }

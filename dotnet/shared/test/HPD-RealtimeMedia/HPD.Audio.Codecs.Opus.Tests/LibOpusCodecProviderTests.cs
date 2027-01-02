@@ -5,6 +5,18 @@ using HPD.Audio.Primitives;
 
 namespace HPD.Audio.Codecs.Opus.Tests;
 
+/// <summary>A theory that runs where libopus loads.</summary>
+public sealed class LibOpusTheoryAttribute : TheoryAttribute
+{
+    public LibOpusTheoryAttribute()
+    {
+        if (LibOpusLocator.Path is null)
+        {
+            Skip = "libopus not found: the bundled build is missing (run HPD-Audio.Codecs.Opus.Native/pack/prepare-libopus.cs) and HPD_LIBOPUS_PATH is not set.";
+        }
+    }
+}
+
 /// <summary>
 /// Runs when libopus is available: <c>HPD_LIBOPUS_PATH</c>, else the bundled build, else a standard
 /// install location. Without one the tests are reported as skipped, not passed.
@@ -98,11 +110,10 @@ public sealed class LibOpusCodecProviderTests
         using LibOpusCodecProviderFactory factory = CreateFactory(new LibOpusOptions
         {
             LibraryPath = LibOpusLocator.Path,
-            Bitrate = 41_000,
             Complexity = 7,
             ExpectedPacketLossPercent = 12
         });
-        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WithFecAndDtx(WebRtcOpus), new OpusCodecOptions(), out IOpusEncoderProvider encoder));
+        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WithFecAndDtx(WebRtcOpus), new OpusCodecOptions(), new AudioEncodingOptions { Bitrate = 41_000 }, out IOpusEncoderProvider encoder));
         using (encoder)
         {
             Assert.Equal(41_000, LibOpusCodecProviderFactory.GetEncoderSetting(encoder, LibOpusNative.GetBitrateRequest));
@@ -112,7 +123,7 @@ public sealed class LibOpusCodecProviderTests
             Assert.Equal(1, LibOpusCodecProviderFactory.GetEncoderSetting(encoder, LibOpusNative.GetDtxRequest));
         }
 
-        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WebRtcOpus, new OpusCodecOptions(), out IOpusEncoderProvider plain));
+        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WebRtcOpus, new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider plain));
         using (plain)
         {
             Assert.Equal(0, LibOpusCodecProviderFactory.GetEncoderSetting(plain, LibOpusNative.GetInbandFecRequest));
@@ -120,12 +131,61 @@ public sealed class LibOpusCodecProviderTests
         }
     }
 
+    [LibOpusTheory]
+    [InlineData(AudioContent.Speech, null, 32_000, 1)]
+    [InlineData(AudioContent.Music, null, 96_000, 0)]
+    [InlineData(AudioContent.Music, 128_000, 128_000, 0)]
+    public void EachAudioHasItsOwnRate_AndMusicIsNeverSentDiscontinuously(AudioContent content, int? asked, int bitrate, int dtx)
+    {
+        using LibOpusCodecProviderFactory factory = CreateFactory();
+        var encoding = new AudioEncodingOptions { Content = content, Bitrate = asked };
+
+        // The peer asks for DTX and FEC: music takes the second alone.
+        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WithFecAndDtx(WebRtcOpus), new OpusCodecOptions(), encoding, out IOpusEncoderProvider encoder));
+        using (encoder)
+        {
+            Assert.Equal(bitrate, encoder.ConfiguredBitrate);
+            Assert.Equal(bitrate, LibOpusCodecProviderFactory.GetEncoderSetting(encoder, LibOpusNative.GetBitrateRequest));
+            Assert.Equal(dtx, LibOpusCodecProviderFactory.GetEncoderSetting(encoder, LibOpusNative.GetDtxRequest));
+        }
+    }
+
+    // The configuration number of an Opus packet (RFC 6716 section 3.1) says which of its codecs made it: below 16, the
+    // speech codec takes part; from 16 on it is CELT, the music codec, alone.
+    [LibOpusTheory]
+    [InlineData(AudioContent.Speech, false)]
+    [InlineData(AudioContent.Music, true)]
+    public async Task MusicStaysWithTheMusicCodec_WhenThePeerAsksForForwardErrorCorrection(AudioContent content, bool celt)
+    {
+        using LibOpusCodecProviderFactory provider = CreateFactory();
+        Assert.True(new OpusCodecFactory(provider).TryCreateEncoder(
+            Stereo48k, WithFecAndDtx(WebRtcOpus), new AudioEncodingOptions { Content = content }, out IAudioEncoder encoder));
+        await using (encoder)
+        {
+            var packets = new CollectingEncodedSink();
+            for (int frame = 0; frame < 50; frame++)
+            {
+                Assert.Equal(AudioCodecStatus.Success, encoder.Encode(new AudioFrame { Data = Sine(440, 960, frame * 960), Format = Stereo48k, SamplesPerChannel = 960 }, packets));
+            }
+
+            Assert.All(packets.Frames, packet => Assert.Equal(celt, packet.Data.Span[0] >> 3 >= 16));
+        }
+    }
+
+    [Fact]
+    public void AnEncodingOutOfRangeIsRefused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new AudioEncodingOptions { Bitrate = 5999 }.Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new AudioEncodingOptions { Bitrate = 510_001 }.Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new AudioEncodingOptions { Content = (AudioContent)7 }.Validate());
+    }
+
     [LibOpusFact]
     public async Task Adapters_EncodeAndDecodeA440HzToneThroughTheCodecFactory()
     {
         using LibOpusCodecProviderFactory provider = CreateFactory();
         var factory = new OpusCodecFactory(provider);
-        Assert.True(factory.TryCreateEncoder(Stereo48k, WebRtcOpus, out IAudioEncoder encoder));
+        Assert.True(factory.TryCreateEncoder(Stereo48k, WebRtcOpus, new AudioEncodingOptions(), out IAudioEncoder encoder));
         Assert.True(factory.TryCreateDecoder(WebRtcOpus, out IAudioDecoder decoder));
         await using (encoder)
         await using (decoder)
@@ -175,7 +235,7 @@ public sealed class LibOpusCodecProviderTests
     public void Decode_RecoversALostPacketFromTheNextPacketsInBandFec()
     {
         using LibOpusCodecProviderFactory factory = CreateFactory();
-        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WithFecAndDtx(WebRtcOpus), new OpusCodecOptions(), out IOpusEncoderProvider encoder));
+        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WithFecAndDtx(WebRtcOpus), new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider encoder));
         using IOpusDecoderProvider decoder = CreateDecoder(factory);
         byte[] packet = new byte[1500];
         var packets = new List<byte[]>();
@@ -236,7 +296,7 @@ public sealed class LibOpusCodecProviderTests
     public void Encode_RejectsFrameSizesOpusDoesNotSupport()
     {
         using LibOpusCodecProviderFactory factory = CreateFactory();
-        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WebRtcOpus, new OpusCodecOptions(), out IOpusEncoderProvider encoder));
+        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, WebRtcOpus, new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider encoder));
         using (encoder)
         {
             byte[] destination = new byte[1500];
@@ -262,7 +322,7 @@ public sealed class LibOpusCodecProviderTests
 
     private static byte[] EncodeOne(LibOpusCodecProviderFactory factory, EncodedAudioFormat format, int samples)
     {
-        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, format, new OpusCodecOptions(), out IOpusEncoderProvider encoder));
+        Assert.True(factory.TryCreateEncoderProvider(Stereo48k, format, new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider encoder));
         using (encoder)
         {
             byte[] packet = new byte[1500];

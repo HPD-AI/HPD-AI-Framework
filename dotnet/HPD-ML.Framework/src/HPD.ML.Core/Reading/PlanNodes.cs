@@ -4,19 +4,41 @@ using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// A handle as a step of a plan that can be looked at: a source (<see cref="ScanNode"/> or <see cref="StreamNode"/>)
-/// with filter, select and compute steps over it. Nothing is read until <see cref="Read"/>.
+/// A handle as a step of a plan that can be looked at: a source (<see cref="ScanNode"/> or <see cref="StreamNode"/>),
+/// or an <see cref="OperatorNode"/> over other plans, with filter, select and compute steps over it. Nothing is read
+/// until <see cref="Read"/>.
 /// </summary>
 public abstract class PlanNode : IDataHandle
 {
     private protected PlanNode() { }
 
-    /// <summary>The step before, or null for a source.</summary>
+    /// <summary>The step before, or null for a source and for an operator.</summary>
     public virtual PlanNode? Input => null;
+    /// <summary>What this reads: nothing for a source, one for a step, one or more for an operator.</summary>
+    public virtual IReadOnlyList<PlanNode> Inputs => [];
     public abstract DataSchema Schema { get; }
     public abstract long? RowCount { get; }
 
-    public IBatchReader Read(ReadOptions options) => new PlanReader(this, options);
+    public IBatchReader Read(ReadOptions options)
+    {
+        var source = this;
+        while (source.Input is { } before)
+            source = before;
+        if (source is not OperatorNode operation)
+            return new PlanReader(this, options);
+        // What can be told now is told now, as for any other plan.
+        var schema = options.Filters.Aggregate(this, (plan, condition) => new FilterNode(plan, condition)).Schema;
+        foreach (var name in options.Columns ?? [])
+            schema.IndexOf(name);
+        return new OperatorReader(this, operation, options);
+    }
+
+    /// <summary>
+    /// Stands for where the rows come from, for the identity of an operator over this: the data's identity, and what a
+    /// position must match too (see <see cref="ScanNode.Version"/>). The conditions and computations of the steps are not
+    /// in it; a fingerprint of the whole plan belongs here.
+    /// </summary>
+    internal virtual (ulong Identity, ulong? Version) Stamp() => Input!.Stamp();
 
     /// <summary>A handle as a node; one of another kind is read as a stream.</summary>
     internal static PlanNode Of(IDataHandle handle) => handle as PlanNode ?? new HandleStream(handle);
@@ -34,8 +56,15 @@ public abstract class ScanNode : PlanNode
 
     public override long? RowCount => BlockStart(BlockCount);
 
-    /// <summary>Stands for the data's content: it decides the shuffled order, and positions are only used on equal ones.</summary>
+    /// <summary>Stands for the data: it decides the shuffled order, and positions are only used on equal ones.</summary>
     public abstract ulong Identity { get; }
+
+    /// <summary>
+    /// For a source whose <see cref="Identity"/> does not tell every change of its content: something that does, which a
+    /// position must match too but which does not decide the order. Null where the source cannot tell, and then no saved
+    /// position is taken up. Zero where there is nothing beside the identity.
+    /// </summary>
+    public virtual ulong? Version => 0;
 
     /// <summary>The window of <see cref="Order.Shuffled"/> where none is given; 0 for one block.</summary>
     public virtual int DefaultWindow => 100_000;
@@ -44,6 +73,8 @@ public abstract class ScanNode : PlanNode
     protected internal virtual bool IsImmediate => false;
 
     public virtual FilterUse Uses(Expr<bool> condition) => FilterUse.Ignored;
+
+    internal override (ulong Identity, ulong? Version) Stamp() => (Identity, Version);
 
     /// <summary>Some columns of one block, which the caller disposes.</summary>
     /// <param name="columns">Positions in <see cref="PlanNode.Schema"/>.</param>
@@ -64,6 +95,8 @@ public abstract class StreamNode : PlanNode
 
     /// <summary>Positions are only used on equal ones. By default the columns stand for the data.</summary>
     public virtual ulong Identity => SeededRandom.Key([.. Schema.Fields.Select(f => Hash(f.Name)), .. Schema.Fields.Select(f => (ulong)f.Type.Kind)]);
+
+    internal override (ulong Identity, ulong? Version) Stamp() => (Identity, 0);
 
     internal static ulong Hash(string text)
     {
@@ -100,6 +133,7 @@ public abstract class StepNode : PlanNode
     private protected StepNode(IDataHandle input) => Input = Of(input);
 
     public override PlanNode Input { get; }
+    public override IReadOnlyList<PlanNode> Inputs => [Input];
     public override long? RowCount => Input.RowCount;
 
     /// <summary>The input's columns that are needed to give these of its own.</summary>
@@ -185,6 +219,9 @@ public sealed class SelectNode : StepNode
     internal SelectNode(IDataHandle input, DataSchema schema, int[] from) : base(input) => (Schema, _from) = (schema, from);
 
     public override DataSchema Schema { get; }
+
+    /// <summary>For each column, its place in the input.</summary>
+    internal IReadOnlyList<int> From => _from;
 
     /// <summary>Whether every column keeps its name, so that a condition means the same before and after.</summary>
     internal bool KeepsNames => _from.Select((from, i) => Input.Schema[from].Name == Schema[i].Name).All(same => same);

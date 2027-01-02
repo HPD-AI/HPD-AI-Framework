@@ -17,6 +17,8 @@ internal sealed class PlanReader : IBatchReader
     private readonly List<(StepNode Node, int[] From, int[] To, DataSchema Schema)> _steps = [];
     private readonly List<Expr<bool>> _pushed = [];
     private readonly ulong _data;
+    private readonly ulong _identity;                   // of a source in blocks
+    private readonly ulong? _version = 0;
     private readonly CancellationTokenSource _stop = new();
 
     // A source in blocks.
@@ -62,7 +64,8 @@ internal sealed class PlanReader : IBatchReader
         for (; node is StepNode step; node = step.Input)
             steps.Add(step);
         steps.Reverse();
-        _scan = node as ScanNode;
+        var operation = node as OperatorNode;           // prepared by now
+        _scan = operation?.Prepared ?? node as ScanNode;
         _stream = node as StreamNode;
         Push(steps);
 
@@ -85,9 +88,10 @@ internal sealed class PlanReader : IBatchReader
         }
         else
         {
+            (_identity, _version) = (operation ?? (PlanNode)_scan).Stamp();
             _blocks = [.. Enumerable.Range(0, _scan.BlockCount)];
             if (order.Kind == OrderKind.Shuffled)
-                SeededRandom.Shuffle<int>(_blocks, Key(_scan.Identity, 0));
+                SeededRandom.Shuffle<int>(_blocks, Key(_identity, 0));
             _starts = new long[_blocks.Length + 1];
             for (int i = 0; i < _blocks.Length; i++)
                 _starts[i + 1] = _starts[i] + Length(_blocks[i]);
@@ -97,21 +101,31 @@ internal sealed class PlanReader : IBatchReader
                 OrderKind.FullShuffle => Math.Max(_starts[^1], 1),
                 _ => 0
             };
-            _data = SeededRandom.Key(_scan.Identity, (ulong)_starts[^1], (ulong)order.Kind, (ulong)order.Seed, (ulong)order.Epoch, (ulong)_window);
+            _data = SeededRandom.Key(_identity, (ulong)_starts[^1], (ulong)order.Kind, (ulong)order.Seed, (ulong)order.Epoch, (ulong)_window);
         }
 
-        if (options.From is { } from)
+        // The default position is the start, which a reader that has not prepared its data gives.
+        if (options.From is { } from && from != default)
         {
             if (from.Data != _data)
                 throw new InvalidOperationException(
                     "The position was saved over other data or in another order. The files may have changed, or the seed, epoch " +
                     "or window differ. Read with the same data and Order, or start without a position.");
+            if (_version is null)
+                throw new InvalidOperationException(
+                    "This data cannot tell whether it has changed since the position was saved. Name its version yourself " +
+                    "(for Parquet, ParquetOptions.Version), or start without a position.");
+            if (from.Version != _version)
+                throw new InvalidOperationException(
+                    "The files have been written since the position was saved, or their version is named differently. If they " +
+                    "are copies of the same files, keep their write times or name their version yourself (for Parquet, " +
+                    "ParquetOptions.Version, when saving and when resuming); otherwise start without a position.");
             (_row, _taken, _count) = (from.Row, from.Taken, from.Batches);
             _next = _row;
         }
     }
 
-    public ReadPosition Position => new(_data, _row, _taken, _count);
+    public ReadPosition Position => new(_data, _version, _row, _taken, _count);
 
     private ulong Key(ulong identity, ulong window)
         => SeededRandom.Key(identity, (ulong)_options.Order.Seed, (ulong)_options.Order.Epoch, window);
@@ -376,7 +390,7 @@ internal sealed class PlanReader : IBatchReader
             throw;
         }
 
-        var piece = _options.Order.Kind == OrderKind.Stored ? InOrder(blocks[0].Batch.Retain(), blocks[0].Rows, from) : Mixed(blocks, first, from, to, Key(_scan!.Identity, (ulong)number + 1), reservation!);
+        var piece = _options.Order.Kind == OrderKind.Stored ? InOrder(blocks[0].Batch.Retain(), blocks[0].Rows, from) : Mixed(blocks, first, from, to, Key(_identity, (ulong)number + 1), reservation!);
         _next = to;
         int keep = to < _starts[^1] ? BlockAt(to) : _blocks.Length;
         foreach (int i in _loading.Keys.Where(i => i < keep).ToArray())

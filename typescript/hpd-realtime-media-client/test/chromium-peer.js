@@ -1,5 +1,5 @@
 // Hand-written test support for chromium.mjs: a second RTCPeerConnection in the page that answers as HPD will
-// (V-S5 design §3.2-§3.6): each section gets its role once by kind and order, a refused one has port 0, the voice and
+// (V-S8 design §3.2): each section gets its role once from the offer's names, a refused one has port 0, the voice and
 // the camera share an msid stream and the screen has its own, and candidates arrive by PATCH.
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -26,6 +26,58 @@ const sectionsOf = sdp => sdp.split(/(?=^m=)/m).slice(1).map(text => ({
   bundleOnly: /^a=bundle-only/m.test(text),
 }));
 
+/**
+ * A track with a tone of its own on each channel. It comes from Web Audio, so it is stereo and nothing processes it.
+ */
+export function stereoTone(context, left, right) {
+  const merger = new ChannelMergerNode(context, { numberOfInputs: 2 });
+  const destination = new MediaStreamAudioDestinationNode(context, { channelCount: 2 });
+  [left, right].forEach((frequency, channel) => {
+    const oscillator = new OscillatorNode(context, { frequency });
+    oscillator.connect(new GainNode(context, { gain: 0.25 })).connect(merger, 0, channel);
+    oscillator.start();
+  });
+  merger.connect(destination);
+  return destination.stream.getAudioTracks()[0];
+}
+
+/** For each channel of a received track, how far its own tone lies above the other channel's, in dB. */
+export async function separation(context, track, left, right) {
+  // An element keeps a received track decoded.
+  const element = new Audio();
+  element.muted = true;
+  element.srcObject = new MediaStream([track]);
+  await element.play();
+  const splitter = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
+  context.createMediaStreamSource(new MediaStream([track])).connect(splitter);
+  const analysers = [0, 1].map(channel => {
+    const analyser = new AnalyserNode(context, { fftSize: 8192, smoothingTimeConstant: 0 });
+    splitter.connect(analyser, channel);
+    return analyser;
+  });
+  await sleep(1500);
+  const level = (analyser, hz) => {
+    const bins = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(bins);
+    const at = Math.round((hz * analyser.fftSize) / context.sampleRate);
+    return Math.max(bins[at - 1], bins[at], bins[at + 1]);
+  };
+  element.srcObject = null;
+  return [
+    Math.round(level(analysers[0], left) - level(analysers[0], right)),
+    Math.round(level(analysers[1], right) - level(analysers[1], left)),
+  ];
+}
+
+/** `stereo=1` and the bit rate in one section, as HPD says them of the screen's sound. */
+function inStereo(sdp, mid) {
+  return sdp.split(/(?=^m=)/m).map(part => {
+    if (/^a=mid:(\S+)/m.exec(part)?.[1] !== mid) return part;
+    const opus = /^a=rtpmap:(\d+) opus\//m.exec(part)[1];
+    return part.replace(new RegExp(`^(a=fmtp:${opus} [^\r\n]*)`, 'm'), '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=96000');
+  }).join('');
+}
+
 /** Port 0, inactive, and out of the bundle. */
 function reject(sdp, mids) {
   const parts = sdp.split(/(?=^m=)/m);
@@ -39,10 +91,14 @@ function reject(sdp, mids) {
   return head.replace(/^a=group:BUNDLE\r\n/m, '') + parts.join('');
 }
 
-export async function createPeer({ refuseAudio = false, refuseVideo = false, capture = true, sends = { audio: true, video: true, screen: true } } = {}) {
+export async function createPeer({
+  refuseAudio = false, refuseVideo = false, capture = true, sends = { audio: true, video: true, screen: true },
+  screenSound = null,
+} = {}) {
   // Without capture the page has no exemption from the autoplay policy.
   const voice = capture ? (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0] : null;
-  const tracks = { audio: voice, video: canvasTrack(320, 240, 0), screen: canvasTrack(640, 360, 200) };
+  // `screenSound`: the track the server sends as the screen's sound, or null for a server that takes none.
+  const tracks = { audio: voice, video: canvasTrack(320, 240, 0), screen: canvasTrack(640, 360, 200), screenAudio: screenSound };
   const callStream = new MediaStream();
   const screenStream = new MediaStream();
   const peer = {
@@ -61,6 +117,11 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
     refuseVideo,
     /** The server loses the call: the next offer for it is refused with unknown_call. */
     forget() { this.pc?.close(); this.pc = null; this.pcId = null; },
+    /** The server's end of a role's track. */
+    receiver(role) {
+      const mid = [...this.roles].find(([, value]) => value === role)?.[0];
+      return this.pc.getTransceivers().find(t => t.mid === mid)?.receiver.track;
+    },
     /** What the server got on a role: the section's mid, its direction, and the inbound counters. */
     async received(role) {
       const mid = [...this.roles].find(([, value]) => value === role)?.[0];
@@ -115,11 +176,16 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
       const section = sections.find(s => s.mid === mid);
       if (!section || (section.port === 0 && !section.bundleOnly)) peer.roles.delete(mid);
     }
-    for (const section of sections) {
-      if (section.kind === 'application' || (section.port === 0 && !section.bundleOnly) || peer.roles.has(section.mid)) continue;
-      const names = section.kind === 'audio' ? ['audio', 'screenAudio'] : ['video', 'screen'];
-      const free = names.find(name => ![...peer.roles.values()].includes(name));
-      if (free) peer.roles.set(section.mid, free);
+    // The named ones first; an unnamed one is the voice or the camera while no section is.
+    const named = { voice: 'audio', camera: 'video', screen: 'screen', screenAudio: 'screenAudio' };
+    for (const naming of [true, false]) {
+      for (const section of sections) {
+        if (section.kind === 'application' || (section.port === 0 && !section.bundleOnly) || peer.roles.has(section.mid)) continue;
+        const name = body.sections?.[section.mid];
+        if (!!name !== naming) continue;
+        const role = named[name] ?? (section.kind === 'audio' ? 'audio' : 'video');
+        if (name || ![...peer.roles.values()].includes(role)) peer.roles.set(section.mid, role);
+      }
     }
 
     const refused = new Set();
@@ -134,17 +200,22 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
       }
       const offersSend = section.direction === 'sendrecv' || section.direction === 'sendonly';
       const offersReceive = section.direction === 'sendrecv' || section.direction === 'recvonly';
-      const sending = offersReceive && !!role && role !== 'screenAudio';
-      transceiver.direction = sending ? (offersSend ? 'sendrecv' : 'sendonly') : offersSend && role !== 'screenAudio' ? 'recvonly' : 'inactive';
+      const served = !!role && (role !== 'screenAudio' || !!screenSound);
+      const sending = offersReceive && served;
+      transceiver.direction = sending ? (offersSend ? 'sendrecv' : 'sendonly') : offersSend && served ? 'recvonly' : 'inactive';
       if (sending) {
-        await transceiver.sender.replaceTrack(sends[role] ? tracks[role] : null);
-        transceiver.sender.setStreams(role === 'screen' ? screenStream : callStream);
+        await transceiver.sender.replaceTrack(role === 'screenAudio' || sends[role] ? tracks[role] : null);
+        transceiver.sender.setStreams(role === 'screen' || role === 'screenAudio' ? screenStream : callStream);
       }
     }
     // A refused section gives its role back after the exchange.
     for (const mid of refused) peer.roles.delete(mid);
     const created = await pc.createAnswer();
-    await pc.setLocalDescription({ type: 'answer', sdp: reject(created.sdp, refused) });
+    let described = reject(created.sdp, refused);
+    for (const [mid, role] of peer.roles) {
+      if (role === 'screenAudio' && screenSound) described = inStereo(described, mid);
+    }
+    await pc.setLocalDescription({ type: 'answer', sdp: described });
     for (let i = 0; i < 100 && pc.iceGatheringState !== 'complete'; i++) await sleep(20);
     return new Response(JSON.stringify({ sdp: pc.localDescription.sdp, type: 'answer', pc_id: peer.pcId }), { status: 200 });
   }

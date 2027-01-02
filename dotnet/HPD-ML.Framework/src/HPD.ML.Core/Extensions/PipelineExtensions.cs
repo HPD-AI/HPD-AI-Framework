@@ -16,7 +16,9 @@ using HPD.ML.Abstractions;
 /// </code></example>
 /// <para>Steps collected in code are joined with <c>steps.Aggregate((a, b) => a | b)</c>. In a list of
 /// learners, a transform goes along with its neighbor: <c>transform | learner</c> is a learner.</para>
-/// <para>Each learner is fitted on the output of the steps before it; transforms are only applied.
+/// <para>Each learner is fitted on the output of the steps before it; transforms are only applied. A step whose output
+/// depends on the labels (<see cref="IFitTransform"/>) gives the output of its own training rows, and the steps after
+/// it learn from that, so that no row sees its own answer.
 /// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
 /// step is fitted on it. The execution environment and cancellation reach every learner.</para>
 /// <para>Before anything is trained, the steps' input columns are checked. An
@@ -101,11 +103,12 @@ public static class PipelineExtensions
 
         /// <summary>
         /// Predicts one row. Each value is a .NET value of its column, or null for a missing one; the label is not needed.
-        /// The answer is a table of one row with all output columns. A photo in it is read again if you ask for it.
+        /// The answer has all output columns, each asked by name: <c>model.PredictOne(house).Get&lt;float&gt;("Score")</c>.
+        /// A photo in it is read again if you ask for it.
         /// </summary>
         /// <exception cref="NotSupportedException">The model is stateful: its output depends on earlier rows.</exception>
         /// <exception cref="InvalidOperationException">The model does not give exactly one row for this row.</exception>
-        public Table PredictOne(params (string Name, object? Value)[] values)
+        public Prediction PredictOne(params (string Name, object? Value)[] values)
         {
             ArgumentNullException.ThrowIfNull(values);
             if (values.Length == 0)
@@ -144,7 +147,7 @@ public static class PipelineExtensions
             var answer = output.ToTable(new() { Limit = 2 });
             return answer.RowCount switch
             {
-                1 => answer,
+                1 => new(answer),
                 0 => throw new InvalidOperationException(
                     "The model gave no output for this row: one of its transforms, such as one that drops rows " +
                     "with missing values, removed it."),

@@ -199,15 +199,14 @@ internal sealed partial class RtpReceiveFeedback
             return;
         }
 
-        bool hears = transport.PeerHearsOurRtcp;
         if (answered > 0)
         {
-            transport.ReportNackRound(retransmissionObserved: true, hears);
+            transport.ReportNackRound(retransmissionObserved: true);
         }
 
-        for (int i = 0; i < unanswered; i++)
+        if (unanswered > 0)
         {
-            transport.ReportNackRound(retransmissionObserved: false, hears);
+            transport.ReportNackRound(retransmissionObserved: false);
         }
     }
 

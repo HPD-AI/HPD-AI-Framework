@@ -10,11 +10,22 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.10" />
+    <PackageReference Include="Snappier" Version="1.3.3" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" Condition="'$(TargetFramework)' == 'net10.0'" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HPD.ML.DataSources.Tests" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
+    <!-- So that the generator that this package carries is restored with it. -->
+    <ProjectReference Include="../HPD.ML.DataSources.SourceGenerator/HPD.ML.DataSources.SourceGenerator.csproj"
+                      ReferenceOutputAssembly="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier" />
   </ItemGroup>
 
   <ItemGroup>

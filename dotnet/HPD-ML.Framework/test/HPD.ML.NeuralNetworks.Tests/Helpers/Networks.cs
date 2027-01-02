@@ -3,7 +3,7 @@ namespace HPD.ML.NeuralNetworks.Tests;
 using static HPD.ML.NeuralNetworks.Tensor;
 
 /// <summary>Moves every weight by its gradient times rate, so that results can be worked out by hand.</summary>
-internal sealed class Plain(float rate = 1) : Optimizer
+internal sealed partial class Plain(float rate = 1) : Optimizer(1)
 {
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory) => weight - gradient * rate;
 }

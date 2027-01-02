@@ -133,7 +133,7 @@ public sealed record DebugRuntimeBinding
             SessionManager = manager,
             ProcessExecution = processExecution,
             Workspace = workspace,
-            ProcessSandbox = processExecution?.Isolation ?? ProcessIsolationPolicy.Default,
+            ProcessSandbox = Limits(processExecution?.Isolation ?? ProcessIsolationPolicy.Default),
             EventScope = new DebugEventScope(
                 context.TraceId,
                 sessionId,

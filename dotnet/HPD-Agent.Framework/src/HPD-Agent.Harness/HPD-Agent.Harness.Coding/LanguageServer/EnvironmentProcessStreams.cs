@@ -92,8 +92,11 @@ internal sealed class EnvironmentProcessOutputStream
                 AllowSynchronousContinuations = false,
             });
     private readonly Task _pump;
-    private const int MostErrors = 1000;
+    // Some name what is wrong first, as Ruby and Java do, and others last, as Python and Node do.
+    private const int FirstErrors = 400;
+    private const int LastErrors = 700;
     private readonly StringBuilder _errors = new();
+    private bool _leftOut;
     private byte[] _current = [];
     private int _offset;
 
@@ -104,10 +107,14 @@ internal sealed class EnvironmentProcessOutputStream
         _pump = PumpAsync();
     }
 
-    /// <summary>The last of what the process wrote as errors.</summary>
+    /// <summary>The first and the last of what the process wrote as errors.</summary>
     public string Errors
     {
-        get { lock (_errors) return _errors.ToString().Trim(); }
+        get
+        {
+            lock (_errors)
+                return (_leftOut ? $"{_errors.ToString(0, FirstErrors)} […] {_errors.ToString(FirstErrors, LastErrors)}" : _errors.ToString()).Trim();
+        }
     }
 
     public override bool CanRead => true;
@@ -207,8 +214,11 @@ internal sealed class EnvironmentProcessOutputStream
                     lock (_errors)
                     {
                         _errors.Append(Encoding.UTF8.GetString(chunk.Bytes.Span));
-                        if (_errors.Length > MostErrors)
-                            _errors.Remove(0, _errors.Length - MostErrors);
+                        if (_errors.Length > FirstErrors + LastErrors)
+                        {
+                            _errors.Remove(FirstErrors, _errors.Length - FirstErrors - LastErrors);
+                            _leftOut = true;
+                        }
                     }
                 }
             }

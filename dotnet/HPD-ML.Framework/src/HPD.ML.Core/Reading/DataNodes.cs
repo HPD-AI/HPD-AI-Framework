@@ -124,6 +124,7 @@ public sealed class ConcatNode : StreamNode
             Schema.CheckSameColumns(source.Schema);
     }
 
+    internal IReadOnlyList<IDataHandle> Sources => _sources;
     public override DataSchema Schema => _sources[0].Schema;
     public override long? RowCount => _sources.All(s => s.RowCount is not null) ? _sources.Sum(s => s.RowCount) : null;
 
@@ -157,6 +158,7 @@ public sealed class StatefulNode : StreamNode
         Schema = step.GetOutputSchema(input.Schema);
     }
 
+    internal IDataHandle Source => _input;
     public override DataSchema Schema { get; }
     public override long? RowCount => _input.RowCount;
 

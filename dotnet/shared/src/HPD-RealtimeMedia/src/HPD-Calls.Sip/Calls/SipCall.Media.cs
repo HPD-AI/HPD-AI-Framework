@@ -94,13 +94,13 @@ public sealed partial class SipCall
                         {
                             // The application's playbacks pause before their audio would be dropped: what they queued is
                             // taken back, nothing counts as heard while held, and they go on from there on resume.
-                            await PauseOutboundAudioForCallKindAsync().ConfigureAwait(false);
+                            await Voice.Route.PauseForCallKindAsync().ConfigureAwait(false);
                             ApplyOutboundHold(held: true);
                         }
                         else
                         {
                             ApplyOutboundHold(held: false);
-                            ResumeOutboundAudioForCallKind();
+                            Voice.Route.ResumeForCallKind();
                         }
                     }).ConfigureAwait(false);
                     break;
@@ -217,7 +217,7 @@ public sealed partial class SipCall
             timeoutSuppressed = false;
             QueueMedia(() =>
             {
-                if (call.Pipeline is { } running && call.Transport is { } carrying && Volatile.Read(ref negotiator)?.CurrentMedia is { } current)
+                if (call.Voice.Pipeline is { } running && call.Transport is { } carrying && Volatile.Read(ref negotiator)?.CurrentMedia is { } current)
                 {
                     // UpdateRemote restarts latching and the media timeout (RtpTransport.UpdateRemote); the pipeline's inbound stream restarts too.
                     carrying.UpdateRemote(current.RemoteRtp, current.RemoteRtcp);
@@ -684,7 +684,7 @@ public sealed partial class SipCall
                     return;
                 }
 
-                running = await target.StartAsync(negotiated, call.PipelineInboundAudioSink, handlers, cancellationToken).ConfigureAwait(false);
+                running = await target.StartAsync(negotiated, call.Voice.InboundSink, handlers, cancellationToken).ConfigureAwait(false);
             }
             else
             {

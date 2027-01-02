@@ -83,7 +83,7 @@ public sealed class LiveKitDialer : ICallDialer
     /// <summary>Gets the route this dialer places calls on: the LiveKit route's name (<c>livekit</c> by default).</summary>
     public IReadOnlyList<string> Routes => routes;
 
-    /// <summary>Gets the kinds of media the dialer's calls carry: <see cref="CallMediaKinds.Audio"/>.</summary>
+    /// <summary>Gets the kinds of media the dialer's calls carry: <see cref="CallMediaKinds.Audio"/>, as a phone does.</summary>
     public CallMediaKinds Media => CallMediaKinds.Audio;
 
     /// <summary>Gets or sets how long after the ringing timeout an unanswered call is failed here; tests shorten it.</summary>

@@ -49,6 +49,9 @@ public sealed class AudioPipelineOptions
     /// <summary>Gets the codec factory that creates decoders and encoders for negotiated formats.</summary>
     public required IAudioCodecFactory Codecs { get; init; }
 
+    /// <summary>Gets how the audio sent is encoded: speech at the codec's own rate by default. A codec with a fixed rate ignores it.</summary>
+    public AudioEncodingOptions Encoding { get; init; } = new();
+
     /// <summary>
     /// Gets the payload type to send, in <see cref="RtpAudioMediaMap.SendFormats"/> numbering, or null for the map's
     /// <see cref="RtpAudioMediaMap.PrimarySendPayloadType"/>. It must be the sender's negotiated codec.
@@ -154,6 +157,8 @@ public sealed class AudioPipelineOptions
         ArgumentNullException.ThrowIfNull(Receivers, "options.Receivers");
         ArgumentNullException.ThrowIfNull(MediaMap, "options.MediaMap");
         ArgumentNullException.ThrowIfNull(Codecs, "options.Codecs");
+        ArgumentNullException.ThrowIfNull(Encoding, "options.Encoding");
+        Encoding.Validate();
         ArgumentNullException.ThrowIfNull(Dtmf, "options.Dtmf");
         ArgumentNullException.ThrowIfNull(TimeProvider, "options.TimeProvider");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.InboundFrameCapacity");

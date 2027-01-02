@@ -78,6 +78,9 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns, IHasGroups
 
         var paramString = _options.ToParameterString();
 
+        // Until the booster is freed, LightGBM's thread count must stay this one.
+        using var threads = NativeThreads.Use(_options.NumberOfThreads, ct);
+
         // ── Build native datasets ──
         using var trainDataset = DatasetBuilder.Build(
             input.TrainData, _featureColumn, _labelColumn,

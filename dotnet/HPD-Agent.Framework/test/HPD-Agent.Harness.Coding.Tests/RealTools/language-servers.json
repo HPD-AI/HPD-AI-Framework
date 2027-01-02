@@ -345,7 +345,7 @@
       ],
       "windows": [
         "npm install -g bash-language-server",
-        "winget install --id koalaman.shellcheck -e"
+        "pip install shellcheck-py"
       ]
     },
     "prepare": [
@@ -408,7 +408,7 @@
       ],
       "windows": [
         "curl -fsSLO https://releases.hashicorp.com/terraform-ls/0.39.1/terraform-ls_0.39.1_windows_amd64.zip",
-        "tar -xf terraform-ls_0.39.1_windows_amd64.zip terraform-ls.exe"
+        "%SystemRoot%\\System32\\tar.exe -xf terraform-ls_0.39.1_windows_amd64.zip terraform-ls.exe"
       ]
     },
     "version": "terraform-ls version",
@@ -431,8 +431,7 @@
         "brew install helm-ls"
       ],
       "windows": [
-        "scoop bucket add extras",
-        "scoop install extras/helm-ls"
+        "curl -fL https://github.com/mrjosh/helm-ls/releases/latest/download/helm_ls_windows_amd64.exe -o helm_ls.exe"
       ]
     },
     "version": "helm_ls version",
@@ -565,7 +564,7 @@
     "program": "metals",
     "install": {
       "all": [
-        "cs install metals"
+        "coursier install metals --install-dir ."
       ]
     },
     "version": "metals --version",
@@ -669,7 +668,7 @@
         "brew install elixir-ls"
       ],
       "windows": [
-        "scoop install elixir-ls"
+        "scoop install erlang elixir elixir-ls"
       ]
     },
     "version": "elixir-ls --version",
@@ -789,7 +788,7 @@
         "brew install dart-sdk"
       ],
       "windows": [
-        "choco install dart-sdk"
+        "scoop install dart"
       ]
     },
     "version": "dart --version",
@@ -895,7 +894,7 @@
         "brew install llvm"
       ],
       "windows": [
-        "winget install --exact --id LLVM.LLVM"
+        "scoop install llvm"
       ]
     },
     "version": "clangd --version",
@@ -918,8 +917,7 @@
         "brew install zig zls"
       ],
       "windows": [
-        "winget install --exact --id zig.zig",
-        "winget install --exact --id zigtools.zls"
+        "scoop install zig zls"
       ]
     },
     "version": "zls --version",
@@ -1000,7 +998,7 @@
         "brew install lua-language-server"
       ],
       "windows": [
-        "winget install --exact --id LuaLS.lua-language-server"
+        "scoop install lua-language-server"
       ]
     },
     "version": "lua-language-server --version",
@@ -1021,6 +1019,9 @@
       ],
       "macos": [
         "brew install texlab"
+      ],
+      "windows": [
+        "scoop install texlab"
       ]
     },
     "version": "texlab --version",

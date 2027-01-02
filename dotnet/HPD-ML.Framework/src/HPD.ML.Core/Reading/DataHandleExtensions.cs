@@ -78,7 +78,7 @@ public static class DataHandleExtensions
             foreach (var batch in data.Batches(new() { Columns = aggregator.Columns }))
                 using (batch)
                     aggregator.Update(batch);
-            return aggregator.Finish()[0];
+            return aggregator.Result();
         }
     }
 

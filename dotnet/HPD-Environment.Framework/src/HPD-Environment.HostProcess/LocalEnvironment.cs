@@ -102,7 +102,7 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
     {
         if (!OperatingSystem.IsWindows())
             return command;
-        try { return HostCommand.Resolve(command) is { Count: > 4 } batch && batch[3] == "call" ? batch : command; }
+        try { return HostCommand.Resolve(command) is { Count: > 5 } batch && batch[4] == "call" ? batch : command; }
         catch (FileNotFoundException) { return command; }
     }
 

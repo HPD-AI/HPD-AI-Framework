@@ -69,6 +69,68 @@ public sealed class LiveKitGroupVideoInteropTests(LiveKitServerFixture server, I
         await voice;
     }
 
+    // V-S8 sections 4.2 and 4.3: what the server makes of an ended picture, and what it says of the sizes watched.
+    [DockerFact]
+    public async Task TheViewersSizeIsThePeersRequest_AndAnEndedPictureIsMutedUntilTheNextOne()
+    {
+        await using GroupAgent agent = await GroupAgent.StartAsync(server.Url, NewRoom(), output);
+        await using InteropParticipant alice = await InteropVideo.JoinAsync(server.Url, agent.Room.Name, "alice", output);
+        LiveKitCall call = await agent.CallAsync("alice");
+        using var hush = new CancellationTokenSource();
+        Task voice = InteropAudio.StreamToneAsync(call.Audio.Outbound, 600, int.MaxValue, hush.Token);
+        var picture = Writing.Start(call.Video, InteropVideo.Moving(1280, 720));
+        await using InteropVideo.Viewer viewer = await InteropVideo.Viewer.WatchAsync(alice);
+        await InteropVideo.UntilAsync(() => viewer.Seen.Width == 1280, "The largest size did not arrive.");
+        output.WriteLine($"load {Load()}");
+
+        foreach ((int width, int height) in new[] { (320, 180), (640, 360), (1280, 720), (320, 180) })
+        {
+            var clock = Stopwatch.StartNew();
+            await viewer.AskAsync(new LiveKitTrackSettings { MaxWidth = width, MaxHeight = height });
+            VideoReceiveRequest expected = width == 1280 ? VideoReceiveRequest.Full : new VideoReceiveRequest { MaxWidth = width, MaxHeight = height };
+            await InteropVideo.UntilAsync(() => call.Video.State.PeerRequest == expected, $"The request never became {width}x{height}: {call.Video.State.PeerRequest}.");
+            output.WriteLine($"asked {width}x{height}: peer request after {clock.Elapsed.TotalMilliseconds:F0} ms");
+        }
+
+        await viewer.AskAsync(new LiveKitTrackSettings());
+        await InteropVideo.UntilAsync(() => call.Video.State.PeerRequest == VideoReceiveRequest.Full, "The limit stayed.");
+
+        // Twice, the second time long enough for whatever the server does about a muted track.
+        foreach (int seconds in new[] { 1, 8 })
+        {
+            await picture.DisposeAsync();
+            var ending = Stopwatch.StartNew();
+            call.Video.EndPicture();
+            await alice.NextEventAsync<LiveKitRemoteTrackMutedEvent>(e => e.Track.Info.Muted);
+            output.WriteLine($"ended: the viewer hears of the mute after {ending.Elapsed.TotalMilliseconds:F0} ms");
+            Assert.True(ending.Elapsed < TimeSpan.FromSeconds(2), $"The mute took {ending.Elapsed}.");
+            await Task.Delay(TimeSpan.FromSeconds(seconds));
+            Assert.Equal(VideoPause.None, call.Video.State.SendPause);
+
+            int before = viewer.Seen.Count;
+            var back = Stopwatch.StartNew();
+            picture = Writing.Start(call.Video, InteropVideo.Moving(1280, 720));
+            await alice.NextEventAsync<LiveKitRemoteTrackMutedEvent>(e => !e.Track.Info.Muted);
+            await InteropVideo.UntilAsync(() => viewer.Seen.Count > before + 2, "The picture did not come back.");
+            output.WriteLine($"written again after {seconds} s: a picture after {back.Elapsed.TotalMilliseconds:F0} ms, {call.Video.State.SendPause}");
+            Assert.True(back.Elapsed < TimeSpan.FromSeconds(2), $"The picture took {back.Elapsed}.");
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Assert.Equal(VideoPause.None, call.Video.State.SendPause);
+        }
+
+        // Nobody watches while the picture is ended: said once one begins.
+        await picture.DisposeAsync();
+        call.Video.EndPicture();
+        await alice.NextEventAsync<LiveKitRemoteTrackMutedEvent>(e => e.Track.Info.Muted);
+        await viewer.AskAsync(LiveKitTrackSettings.Off);
+        await Task.Delay(TimeSpan.FromSeconds(8));
+        picture = Writing.Start(call.Video, InteropVideo.Moving(1280, 720));
+        await InteropVideo.UntilAsync(() => call.Video.State.SendPause == VideoPause.NotWatched, "Nobody watching was not said.");
+        await picture.DisposeAsync();
+        await hush.CancelAsync();
+        await voice;
+    }
+
     // Row 2. A viewer for each size, so that each size's arrival is measured for the whole minute.
     [DockerFact]
     public async Task AStillPicture_KeepsEverySize_ForAMinute()
@@ -348,7 +410,7 @@ internal sealed class GroupAgent : IAsyncDisposable
     public LiveKitRoomConnection Connection => ((LiveKitConnectionMembership)Room.Membership).Connection;
 
     public static async Task<GroupAgent> StartAsync(
-        Uri url, string room, ITestOutputHelper output, IVideoCodecFactory? codecs = null, bool relayOnly = false)
+        Uri url, string room, ITestOutputHelper output, IVideoCodecFactory? codecs = null, bool relayOnly = false, int sizes = 3)
     {
         var log = new EventCapture(line => output.WriteLine($"agent {line}"));
         var host = new CallHost(
@@ -362,7 +424,11 @@ internal sealed class GroupAgent : IAsyncDisposable
             {
                 BindAddress = IPAddress.Loopback,
                 IcePolicy = relayOnly ? HPD.Media.WebRTC.IceGatheringPolicy.RelayOnly : RealtimeMediaDefaults.LiveKit.IcePolicy,
-                Video = RealtimeMediaDefaults.Video with { Codecs = codecs ?? RealtimeMediaDefaults.Video.Codecs }
+                Video = RealtimeMediaDefaults.Video with
+                {
+                    Codecs = codecs ?? RealtimeMediaDefaults.Video.Codecs,
+                    Send = RealtimeMediaDefaults.Video.Send with { MaxEncodings = sizes }
+                }
             },
             LoggerFactory = log
         });

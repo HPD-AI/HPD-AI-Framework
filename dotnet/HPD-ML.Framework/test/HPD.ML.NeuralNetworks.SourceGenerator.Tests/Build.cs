@@ -30,7 +30,7 @@ internal sealed class Build
         => CSharpCompilation.Create(name, [.. files.Prepend(usings).Select((f, i) => CSharpSyntaxTree.ParseText(f, Language, $"/src/File{i}.cs"))],
             [.. Platform, .. references], new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
-    public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator(), new OperationGenerator().AsSourceGenerator()], parseOptions: Language,
+    public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator(), new OperationGenerator().AsSourceGenerator(), new OptimizerGenerator().AsSourceGenerator()], parseOptions: Language,
         driverOptions: new(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: track));
 
     public static Build Of(params string[] files) => Named($"Test{Interlocked.Increment(ref _count)}", files);

@@ -149,6 +149,53 @@ public class SdcaCorrectnessTests
             -1e-12, tolerance);
     }
 
+    /// <summary>
+    /// Features that are not scaled to [0, 1] give steps of large curvature, where Newton's method alone does not
+    /// find the maximum and a step can lower the dual it is meant to raise.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(30.0)]
+    [InlineData(1000.0)]
+    [InlineData(1e12)]
+    public void EveryDualStep_ReachesItsMaximum(double curvature)
+    {
+        foreach (double current in new[] { 0.0, 0.1, 0.5, 0.9, 1.0 })
+            for (double margin = -50; margin <= 50; margin += 0.37)
+            {
+                double a = SdcaLearner.MaximizeDual(margin, current, curvature);
+
+                // Below the maximizer the derivative of the dual is positive, and above it negative.
+                double Slope(double at) => Math.Log((1 - at) / at) - margin - curvature * (at - current);
+                double step = 1e-9 * Math.Min(a, 1 - a) + 1e-15;
+                Assert.True(a - step <= 0 || Slope(a - step) >= 0, $"margin={margin}, alpha={current} gave {a}");
+                Assert.True(a + step >= 1 || Slope(a + step) <= 0, $"margin={margin}, alpha={current} gave {a}");
+            }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(42)]
+    public void UnscaledFeatures_BeatTheZeroModel_AndOneUlpChangesLittle(int seed)
+    {
+        var (x, y) = UnitSquare(64, seed: 5, flip: 0.1);
+        x = [.. x.Select(row => new[] { row[0], 5 * row[1] })];
+        y = [.. x.Select((row, i) => (4 * row[0] - row[1] > -0.5) ^ (i % 13 == 0))];
+        var options = new SdcaOptions { Seed = seed };
+
+        var p = Fit(Handle((x, y)), options);
+        x[3][0] = MathF.BitIncrement(x[3][0]);
+        var q = Fit(Handle((x, y)), options);
+
+        double loss = x.Select((row, i) => Math.Log(1 + Math.Exp(
+            (y[i] ? -1 : 1) * (p.Weights[0] * row[0] + p.Weights[1] * row[1] + p.Bias)))).Average();
+        Assert.True(loss < Math.Log(2), $"loss={loss}");
+        Assert.Equal(p.Weights[0], q.Weights[0], 1e-4);
+        Assert.Equal(p.Weights[1], q.Weights[1], 1e-4);
+        Assert.Equal(p.Bias, q.Bias, 1e-4);
+    }
+
     [Fact]
     public void LargeFeatureValues_StayFiniteAndOrdered()
     {

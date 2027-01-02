@@ -712,6 +712,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         };
     }
 
+    /// <summary>Whether the sandboxes are on Windows. Those in a container are not, wherever the tests run.</summary>
+    protected virtual bool CommandsRunOnWindows => OperatingSystem.IsWindows();
+
     /// <summary>Whether a sandbox has a network of its own that can be reached, so that processes can offer ports.</summary>
     protected virtual bool OffersPorts => OperatingSystem.IsLinux();
 
@@ -825,10 +828,10 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         (await RunAsync(access, "uname")).Output.Trim() == "Darwin";
 
     /// <summary>A process that sends back what it gets, and ends when its input does.</summary>
-    protected static SandboxProcessRequest PipeProcess(string name) => new()
+    protected SandboxProcessRequest PipeProcess(string name) => new()
     {
         Name = name,
-        Command = OperatingSystem.IsWindows()
+        Command = CommandsRunOnWindows
             ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())"]
             : ["/bin/sh", "-c", "echo not-in-the-pipe >&2; exec cat"],
         Pipe = true,
@@ -849,7 +852,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
                 new()
                 {
                     Name = "two",
-                    Command = OperatingSystem.IsWindows() ? ["powershell.exe", "-NoProfile", "-Command", "Start-Sleep 60"] : ["/bin/sh", "-c", "sleep 60"],
+                    Command = CommandsRunOnWindows ? ["powershell.exe", "-NoProfile", "-Command", "Start-Sleep 60"] : ["/bin/sh", "-c", "sleep 60"],
                 },
             ],
         };
@@ -892,7 +895,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
                 [
                     PipeProcess("one") with
                     {
-                        Command = OperatingSystem.IsWindows()
+                        Command = CommandsRunOnWindows
                             ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", $"\"$env:OWN [$env:{key}]\"; [Console]::In.ReadLine()"]
                             : ["/bin/sh", "-c", $"echo \"$OWN [${key}]\"; read -r line"],
                         Environment = new Dictionary<string, string> { ["OWN"] = "of-the-service" },
@@ -910,8 +913,8 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
                 Target = commands.Target,
                 Command = new ProcessCommandSpec
                 {
-                    FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh",
-                    Arguments = OperatingSystem.IsWindows()
+                    FileName = CommandsRunOnWindows ? "powershell.exe" : "/bin/sh",
+                    Arguments = CommandsRunOnWindows
                         ? ["-NoProfile", "-NonInteractive", "-Command", $"\"$env:OWN [$env:{key}]\""]
                         : ["-c", $"echo \"$OWN [${key}]\""],
                     Environment = new Dictionary<string, string?> { ["OWN"] = "of-the-command" },

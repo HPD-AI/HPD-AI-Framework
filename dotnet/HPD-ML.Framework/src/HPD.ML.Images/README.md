@@ -38,7 +38,7 @@ var model = (ITransform.LoadImage("File", width: 64, height: 64)     // the colu
 
 model.Save("photos.hpdml");
 var answer = IModel.Load("photos.hpdml").PredictOne(("File", "new.jpg"));
-Console.WriteLine(answer.ReadTexts("PredictedLabel")[0]);
+Console.WriteLine(answer.Get<string>("PredictedLabel"));
 ```
 
 ```csharp

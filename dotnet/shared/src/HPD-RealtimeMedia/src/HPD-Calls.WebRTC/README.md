@@ -24,18 +24,46 @@ gathering, 5200-5399 for the audio pipeline, 7200-7299 for the video pipelines, 
 
 Off unless `WebRtcCallOptions.Video` names a codec factory that reports a codec
 (`RealtimeMediaDefaults.Video` in `HPD-RealtimeMedia` is VP8 through libvpx). The call then carries a camera
-(`call.Video`) and a screen share (`call.Screen`) both ways. The first video section of a call is the camera and
-the second the screen; more are inactive, as is a second audio section beyond the one reserved for shared audio.
-A section keeps its role for life, and a stopped one gives it back. The camera shares the voice's `MediaStream`;
-the screen has its own. An offer without audio (`OfferAudio = false`, or a browser that asks for none) makes a
+(`call.Video`), a screen share (`call.Screen`) and its sound (`call.ScreenAudio`, `RtpVideoOptions.ScreenAudio`)
+both ways. The camera shares the voice's `MediaStream`; the screen and its sound have their own. The screen's sound
+asks for stereo Opus (`stereo=1`, `sprop-stereo=1` and `maxaveragebitrate`, 96 kbit/s by default) on its own section,
+and the voice stays as it was. An offer without audio (`OfferAudio = false`, or a browser that asks for none) makes a
 video call, and audio can be added by renegotiation. Renegotiation works from the first exchange, before the call
 connects. A video direction that is off has no packets, and a section that sends no frames sends none either.
+
+## Sections
+
+An offer says what its sections are, by their `mid` (`WebRtcCallDescription.Sections`, `sections` in the signaling):
+`voice`, `camera`, `screen` or `screenAudio`. The order of the sections says nothing.
+
+- A name counts when its `mid` first appears and holds while the section lives. A later offer may repeat it or leave
+  it out. A stopped section gives its name back.
+- Refused as `invalid_request`, with nothing changed: another name for a living section, two living sections with
+  one name, a name of the wrong kind of media, a name that is not one, and a `mid` the SDP does not have. An answer's
+  names are checked the same way.
+- What is not named is the voice if it is audio and no living section is the voice, and the camera if it is video
+  and none is the camera. Anything else that is not named is answered inactive. So a page with a microphone and a
+  camera names nothing, and one that shares a screen or its sound names them.
+- A call that HPD offers names its sections.
+
+A page asks for stereo of what it hears, and sends stereo when asked: put `stereo=1` in the Opus `a=fmtp` line of the
+screen sound section of its own offer to hear both sides. The server's answer has it for what the page sends.
+
+## A browser without a network
+
+A call whose peer stops answering is `Disconnected` after 8 s and fails with `IceFailed` after
+`WebRtcCallOptions.ReconnectTimeout` (30 s by default and at most, RFC 7675). While the path is silent it sends no RTP,
+whatever its state, also while an ICE restart runs; RTCP and consent checks go on. Playbacks of every audio pause as on a
+held SIP call and go on where they were, audio written live is dropped and counted as suppressed, pictures start with a
+keyframe on return, the circuit breaker's clocks start over, and the bandwidth estimate returns to its value from before
+the silence on the same addresses (on others it starts as for a new call). A newer restart offer replaces a running one and
+is answered at once. The state stays `Disconnected` until a path works.
 
 ## Receive requests
 
 A call with video has one data channel, `hpd` (negotiated, stream id 100), which both sides open; the data channel
 section comes with whichever offer first has video, and an audio call is unchanged. One message goes in both
-directions:
+directions, the receive request:
 
 ```json
 {"type":"video-request","source":"camera","maxWidth":640,"maxHeight":360,"maxFrameRate":15,"paused":false}
@@ -49,6 +77,16 @@ not set, and more than 20 messages a second close the channel.
   with HPD's client then sends no more than is wanted, and nothing while nobody reads.
 - What the page asks (`call.setVideoRequest` in the client) is applied to what this side sends: a smaller size, a lower
   frame rate, or nothing, with `SendPause = Requested`.
+
+The call also says when a picture it sends is over (`CallVideo.EndPicture()`) and when the next one starts:
+
+```json
+{"type":"video-picture","source":"camera","number":1,"ended":true}
+```
+
+The numbers of a source rise, and a page acts only on one higher than the last, so that a late end cannot blank a new
+picture. The newest of each source is sent again when a channel opens. A page's `call.Video.State.PeerRequest` is what
+its last receive request said.
 
 A page without the channel is asked nothing: it sends as it decides, and a pause or a lower frame rate still spare this
 side the decoding. The page's own data channels get no answer: a call has no data API.

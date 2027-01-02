@@ -177,14 +177,14 @@ internal sealed class NetworkReader
 
     /// <summary>A number, text or true/false that 'new Net { Size = 3 }' can set.</summary>
     private static bool IsSettingOutside(ISymbol member) => IsSetFromOutside(member) && !member.IsStatic && Reader(TypeOf(member)) is not null && !IsNullable(TypeOf(member));
-    private static bool IsSetFromOutside(ISymbol member) => member switch
+    internal static bool IsSetFromOutside(ISymbol member) => member switch
     {
         IFieldSymbol f => f.IsRequired || !f.IsReadOnly && !f.IsConst && IsOpen(f.DeclaredAccessibility),
         // What a property of another project does is not visible.
         IPropertySymbol p => p.IsRequired || p.SetMethod is { } set && IsOpen(p.DeclaredAccessibility) && IsOpen(set.DeclaredAccessibility) && (!p.Locations.Any(l => l.IsInSource) || p.KeepsItsValue()),
         _ => false
     };
-    private static ITypeSymbol TypeOf(ISymbol member) => member switch { IFieldSymbol f => f.Type, IPropertySymbol p => p.Type, _ => throw new System.InvalidOperationException() };
+    internal static ITypeSymbol TypeOf(ISymbol member) => member switch { IFieldSymbol f => f.Type, IPropertySymbol p => p.Type, _ => throw new System.InvalidOperationException() };
     private static bool IsOpen(Accessibility access) => access is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
     private static bool IsNullable(ITypeSymbol type) => type.NullableAnnotation == NullableAnnotation.Annotated;
     private static string? ReaderOf(IParameterSymbol p) => p.RefKind != RefKind.None || IsNullable(p.Type) ? null : Reader(p.Type);

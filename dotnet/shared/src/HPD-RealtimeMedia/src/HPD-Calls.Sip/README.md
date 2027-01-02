@@ -16,7 +16,7 @@ dotnet add package HPD-Calls.Sip
 ## What It Provides
 
 - `SipMediaOptions`: codecs (G.711 µ-law and A-law by default), RFC 4733 telephone events on
-  payload type 101, optional RFC 3389 comfort noise, packet time, single-codec answers, rtcp-mux
+  payload type 101, optional RFC 3389 comfort noise, packet time, how the audio is encoded (`Encoding`), single-codec answers, rtcp-mux
   policy, SDES mode and suites, hold style, latching, media timeout, idle fill, DTMF, jitter
   buffer, pacing, and the host resolver for FQDN connection addresses.
 - `SipSdpNegotiator`, one per dialog:

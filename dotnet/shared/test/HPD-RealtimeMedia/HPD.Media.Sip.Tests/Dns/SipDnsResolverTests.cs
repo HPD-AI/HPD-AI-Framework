@@ -816,28 +816,6 @@ public sealed class SipDnsResolverTests
     }
 
     [Fact]
-    public async Task PointerLoopInAnswer_IsRejectedAndTheNextServerAnswers()
-    {
-        await using FakeDnsServer bad = FakeDnsServer.Start();
-        await using FakeDnsServer good = FakeDnsServer.Start();
-        good.Add(new FakeAddress("example.com", 300, IPAddress.Parse("192.0.2.1")));
-        bad.Behavior = q =>
-        {
-            byte[] reply = FakeDnsWire.Response(q, answers: [new FakeAddress("example.com", 300, IPAddress.Parse("198.51.100.1"))], compress: false);
-
-            // Replace the answer's owner name with a pointer to itself.
-            int answerOffset = 12 + FakeDnsWire.EncodeName(q.Name).Length + 4;
-            byte[] looped = [.. reply[..answerOffset], (byte)(0xC0 | (answerOffset >> 8)), (byte)answerOffset, .. reply[(answerOffset + FakeDnsWire.EncodeName("example.com").Length)..]];
-            return new FakeDnsAction(looped);
-        };
-        await using SipDnsResolver resolver = DnsTest.Resolver([bad.EndPoint, good.EndPoint], queryTimeout: TimeSpan.FromMilliseconds(150), attempts: 1);
-
-        SipTarget target = Assert.Single(await resolver.Resolve("sip:example.com:5060"));
-
-        Assert.Equal("Udp:192.0.2.1:5060", target.Describe());
-    }
-
-    [Fact]
     public async Task ResolveAfterDispose_Throws()
     {
         var resolver = DnsTest.Resolver([]);

@@ -116,6 +116,7 @@ public sealed class DebugProtocolClient : IAsyncDisposable
     private string? _lastHandlerFailureType;
     private long _traceRecordsDropped;
     private int _faultPublished;
+    private string? _broke;
     private readonly object _reverseRateLock = new();
     private readonly Queue<DateTimeOffset> _reverseRequestTimes = new();
     private volatile bool _supportsCancelRequest;
@@ -419,13 +420,25 @@ public sealed class DebugProtocolClient : IAsyncDisposable
                 var read = await _transport.ReadProtocolAsync(buffer, _lifetime.Token).ConfigureAwait(false);
                 if (read == 0)
                     throw new DebugProtocolException("TRANSPORT_EOF", "The DAP transport closed.");
-                foreach (var frame in _framer.Append(buffer.AsSpan(0, read)))
-                    ProcessFrame(frame);
+                try
+                {
+                    foreach (var frame in _framer.Append(buffer.AsSpan(0, read)))
+                        ProcessFrame(frame);
+                }
+                catch (DebugProtocolFramingException)
+                {
+                    // Such as the output of a program that shares the debugger's own.
+                    string text = new([.. System.Text.Encoding.UTF8.GetString(buffer.AsSpan(0, read)).Select(static c => char.IsControl(c) ? ' ' : c)]);
+                    _broke = $"Something that is not its protocol came with its messages: {text[..Math.Min(text.Length, 300)].Trim()}";
+                    throw;
+                }
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception exception)
         {
+            if (exception is not DebugProtocolException { ReasonCode: "TRANSPORT_EOF" })
+                _broke ??= exception.Message;
             await FaultAsync(exception).ConfigureAwait(false);
         }
         finally
@@ -627,6 +640,9 @@ public sealed class DebugProtocolClient : IAsyncDisposable
         else if (eventName == "progressEnd")
             _progress.TryRemove(id, out _);
     }
+
+    /// <summary>What was wrong when the protocol broke off, for the agent; null when nothing is known but that it did.</summary>
+    public string? Broke => _broke;
 
     private async Task FaultAsync(Exception exception)
     {

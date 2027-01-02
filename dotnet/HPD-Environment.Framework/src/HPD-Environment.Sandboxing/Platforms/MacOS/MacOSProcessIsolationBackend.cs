@@ -155,6 +155,8 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         {
             builder.AllowUnixSockets(plan.UnixSockets.AllowedUnixSocketPaths());
         }
+        if (privateTemp is not null)
+            builder.AllowUnixSocketsIn(SandboxPrivateTemp.Tmp(privateTemp));
 
         // 5. Build profile
         var profile = builder.Build();

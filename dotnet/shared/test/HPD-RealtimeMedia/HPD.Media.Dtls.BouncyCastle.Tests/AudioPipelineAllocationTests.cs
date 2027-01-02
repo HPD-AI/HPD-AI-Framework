@@ -35,7 +35,7 @@ public sealed class AudioPipelineAllocationTests
     [OpusFact]
     public async Task Opus_FollowsAFallingEstimateBelowItsMaximum_AndRaisesItAgain()
     {
-        Assert.True(LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = OpusLibrary.Path, Bitrate = 32_000 }, out LibOpusCodecProviderFactory? libopus, out string? error), error);
+        Assert.True(LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = OpusLibrary.Path }, out LibOpusCodecProviderFactory? libopus, out string? error), error);
         using (libopus)
         {
             var spy = new RateSpyFactory(new OpusCodecFactory(libopus!));
@@ -81,7 +81,7 @@ public sealed class AudioPipelineAllocationTests
     [OpusFact]
     public async Task Opus_IsSetToTheAllocationMinusThePacketOverhead_TheMinimumIsRegisteredWithIt_AndTheWireRateMatchesTheAllocation()
     {
-        Assert.True(LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = OpusLibrary.Path, Bitrate = 32_000 }, out LibOpusCodecProviderFactory? libopus, out string? error), error);
+        Assert.True(LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = OpusLibrary.Path }, out LibOpusCodecProviderFactory? libopus, out string? error), error);
         using (libopus)
         {
             var spy = new RateSpyFactory(new OpusCodecFactory(libopus!));
@@ -353,9 +353,9 @@ public sealed class AudioPipelineAllocationTests
 
         public bool TryCreateDecoder(in EncodedAudioFormat format, out IAudioDecoder decoder) => inner.TryCreateDecoder(format, out decoder);
 
-        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder)
         {
-            if (!inner.TryCreateEncoder(inputFormat, outputFormat, out IAudioEncoder created))
+            if (!inner.TryCreateEncoder(inputFormat, outputFormat, encoding, out IAudioEncoder created))
             {
                 encoder = null!;
                 return false;

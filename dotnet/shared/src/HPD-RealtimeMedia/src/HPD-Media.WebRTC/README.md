@@ -24,7 +24,11 @@ apply. An offer carries `a=extmap-allow-mixed`; an answer carries it only when t
 
 Offers and answers (`CreateOfferAsync`, `SetRemoteAnswerAsync`, `SetRemoteOfferAsync`, `CreateAnswerAsync`) run one at a time with
 numbered offers, coalesced `NegotiationNeeded`, glare handling, trickle ICE, and ICE restart that keeps media on the old pair until
-the new one is selected. The DTLS handshake and SRTP are injected (`WebRtcPeerConnectionOptions.Dtls`, `Srtp`). Events 5710-5799
+the new one is selected. A peer that loses its network can be waited for, with options that are all off unless set:
+`ReconnectTimeout` (at most 30 s, RFC 7675) is how long a connected path may go without consent, apart from the 16 s that
+connecting and restarting have; `HoldMediaWhilePathSilent` sends no RTP while the path in use is silent, also while a restart
+runs, and `MediaHeldChanged` tells the owner of the media; `ReplaceRunningRestart` lets a newer restart replace one still
+running. The DTLS handshake and SRTP are injected (`WebRtcPeerConnectionOptions.Dtls`, `Srtp`). Events 5710-5799
 log under `HPD.Media.WebRTC.WebRtcPeerConnection`.
 
 Connectivity checks start as soon as there are candidate pairs and never wait for gathering; gathering is not stopped by

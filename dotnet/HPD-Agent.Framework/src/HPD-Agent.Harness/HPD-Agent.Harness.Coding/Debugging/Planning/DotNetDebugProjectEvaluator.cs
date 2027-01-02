@@ -311,11 +311,15 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             {
                 FileName = DotNetDebugExecutable.Resolve(),
                 Arguments = arguments,
-                WorkingDirectory = Path.GetDirectoryName(request.CanonicalProjectPath),
+                WorkingDirectory = ExecutionPaths.Directory(request.CanonicalProjectPath),
                 Environment = new Dictionary<string, string?>
                 {
-                    ["DOTNET_CLI_HOME"] = "/tmp/hpd-dotnet-cli-home",
+                    ["DOTNET_CLI_HOME"] = EnvironmentPrograms.OnWindows(request.ProcessExecution) ? null : "/tmp/hpd-dotnet-cli-home",
                     ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+                    // Each of these would write in the home folder or ask for the registry, which a sandbox on Windows does not allow.
+                    ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false",
+                    ["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false",
+                    ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
                     ["DOTNET_NOLOGO"] = "1",
                     ["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1",
                     ["MSBUILDTERMINALLOGGER"] = "off"
@@ -364,7 +368,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             throw new DebugStartPlanningException(
                 "debug_project_evaluation_failed",
                 $"The selected environment could not evaluate the .NET project " +
-                $"(exit code {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}).");
+                $"(exit code {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}).{Said(result.Output)}");
 
         var text = Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span);
         var start = text.IndexOf('{');
@@ -537,6 +541,16 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 "The build configuration is invalid.");
     }
 
+    /// <summary>The first thing it said on its standard error, else the last on its standard output, where MSBuild puts its errors.</summary>
+    private static string Said(ProcessCapturedOutput output)
+    {
+        var line = Lines(output.Stderr).FirstOrDefault() ?? Lines(output.Stdout).LastOrDefault();
+        return line is null ? "" : $" It said: {(line.Length > 500 ? line[..500] + "..." : line)}";
+
+        static string[] Lines(ProcessStreamOutput stream) => Encoding.UTF8.GetString(stream.CapturedBytes.Span)
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
     private static string CanonicalOutput(
         string? path,
         DotNetDebugProjectEvaluationRequest request)
@@ -545,13 +559,13 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             throw new DebugStartPlanningException(
                 "debug_artifact_not_found",
                 "MSBuild did not evaluate an exact target output.");
-        var canonical = Path.GetFullPath(
+        var canonical = ExecutionPaths.Full(
             path,
-            Path.GetDirectoryName(request.CanonicalProjectPath)!);
+            ExecutionPaths.Directory(request.CanonicalProjectPath)!);
         return CanonicalPath(canonical);
     }
 
-    internal static string CanonicalPath(string path) => Path.GetFullPath(path);
+    internal static string CanonicalPath(string path) => ExecutionPaths.Full(path);
 
     private static bool Boolean(IReadOnlyDictionary<string, string?> properties, string name)
         => bool.TryParse(properties.GetValueOrDefault(name), out var value) && value;
@@ -572,8 +586,8 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
     {
         if (!useAppHost)
             return null;
-        var withoutExtension = Path.Combine(
-            Path.GetDirectoryName(targetPath)!,
+        var withoutExtension = ExecutionPaths.Combine(
+            ExecutionPaths.Directory(targetPath)!,
             Path.GetFileNameWithoutExtension(targetPath));
         if (await IsVisibleFileAsync(
                 workspace,
@@ -610,8 +624,8 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             return false;
         if (projectKind == DotNetDebugProjectKind.Application)
         {
-            var stem = Path.Combine(
-                Path.GetDirectoryName(targetPath)!,
+            var stem = ExecutionPaths.Combine(
+                ExecutionPaths.Directory(targetPath)!,
                 Path.GetFileNameWithoutExtension(targetPath));
             if (!await IsVisibleFileAsync(
                     workspace,
@@ -673,8 +687,8 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                     return false;
                 continue;
             }
-            var loadedCopy = Path.Combine(
-                Path.GetDirectoryName(targetPath)!,
+            var loadedCopy = ExecutionPaths.Combine(
+                ExecutionPaths.Directory(targetPath)!,
                 Path.GetFileName(reference.TargetPath));
             WorkspaceFileInfo? loadedInfo =
                 await GetWorkspaceInfoAsync(

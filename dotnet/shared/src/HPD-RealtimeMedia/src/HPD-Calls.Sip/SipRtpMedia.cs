@@ -365,6 +365,7 @@ public sealed class SipRtpMedia : IAsyncDisposable
                 Receivers = [receiver],
                 MediaMap = media.MediaMap,
                 Codecs = RtpAudioCodec.Combine(options.Codecs),
+                Encoding = options.Encoding,
                 InboundAudioSink = inbound,
                 JitterBuffer = options.JitterBuffer,
                 Scheduling = options.Scheduling,

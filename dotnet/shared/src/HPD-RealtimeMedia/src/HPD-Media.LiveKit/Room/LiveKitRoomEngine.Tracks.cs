@@ -132,11 +132,12 @@ internal sealed partial class LiveKitRoomEngine
             if (!wanted && track.Mapped is { } mapped)
             {
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Unsubscribed);
-                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Unsubscribed));
+                Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Unsubscribed));
                 track.Mapped = null;
             }
         }
 
+        PublishRoom();
         await SendSubscriptionAsync(subscribe, true).ConfigureAwait(false);
         await SendSubscriptionAsync(unsubscribe, false).ConfigureAwait(false);
         foreach (RemoteTrackState track in started)
@@ -153,7 +154,7 @@ internal sealed partial class LiveKitRoomEngine
             }
         }
 
-        PublishRemoteTracks();
+        PublishRoom();
     }
 
     private async ValueTask SendSubscriptionAsync(Dictionary<string, List<string>> byParticipant, bool subscribe)
@@ -220,7 +221,7 @@ internal sealed partial class LiveKitRoomEngine
             {
                 LiveKitTrackEndReason reason = carried is null ? LiveKitTrackEndReason.Unsubscribed : LiveKitTrackEndReason.Replaced;
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, reason);
-                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
+                Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
                 track.Mapped = null;
             }
         }
@@ -239,14 +240,14 @@ internal sealed partial class LiveKitRoomEngine
                     // resume): a receiver bound to the old SSRC would drop the new one, so the track is subscribed again.
                     LiveKitRemoteTrack restarted = track.Mapped;
                     LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, restarted.Mid, LiveKitTrackEndReason.Restarted);
-                    Emit(new LiveKitRemoteTrackUnsubscribedEvent(restarted, LiveKitTrackEndReason.Restarted));
+                    Hold(new LiveKitRemoteTrackUnsubscribedEvent(restarted, LiveKitTrackEndReason.Restarted));
                     track.Mapped = null;
                     MapTrack(track, mid);
                 }
             }
         }
 
-        PublishRemoteTracks();
+        PublishRoom();
     }
 
     private void MapTrack(RemoteTrackState track, string mid)
@@ -270,7 +271,7 @@ internal sealed partial class LiveKitRoomEngine
         track.Ssrcs = MediaSsrcs(transceiver.Negotiation);
         track.Mapped = new LiveKitRemoteTrack(track.Identity, track.ParticipantSid, track.Info, transceiver);
         LiveKitLog.RemoteTrackMapped(logger, track.Info.Sid, track.Identity, mid);
-        Emit(new LiveKitRemoteTrackSubscribedEvent(track.Mapped));
+        Hold(new LiveKitRemoteTrackSubscribedEvent(track.Mapped));
     }
 
     /// <summary>Whether the m-line's latest negotiation names the SSRCs the track was mapped with (an empty list names none to compare).</summary>
@@ -567,19 +568,24 @@ internal sealed partial class LiveKitRoomEngine
         // A peer that took no simulcast gets one stream, the largest size: it is sent while anything is asked for.
         bool lone = count > 1 && state.Track.Transceiver.Negotiation is { } negotiation &&
             SdpMediaNegotiator.SimulcastReceiveRids(negotiation.RemoteSection.Attributes.Span).Count == 0;
+        int largest = -1;
         for (int i = 0; i < count; i++)
         {
             bool wanted = lone ? qualities != 0 : IsSizeWanted(qualities, i, count);
             sender.SetSuspended(i, RtpSuspendReason.NotWatched, !wanted);
+            largest = wanted ? i : largest;
         }
 
-        SetWatched(state.Track, qualities != 0);
+        SetWatched(state.Track, qualities != 0, largest);
     }
 
-    private void SetWatched(LiveKitLocalTrack track, bool watched)
+    private void SetWatched(LiveKitLocalTrack track, bool watched, int largest = LiveKitLocalTrack.AllWatched)
     {
-        if (track.IsWatched != watched)
+        // Every size and no word yet read the same: nothing changes between them.
+        bool same = track.LargestWatched == largest || (largest != -1 && largest == track.LargestWatchedEncoding);
+        if (track.IsWatched != watched || !same)
         {
+            track.LargestWatched = largest;
             track.IsWatched = watched;
             Emit(new LiveKitLocalTrackWatchedChangedEvent(track, watched));
         }

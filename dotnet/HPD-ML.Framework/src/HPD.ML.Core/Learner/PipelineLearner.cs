@@ -6,7 +6,7 @@ using HPD.ML.Abstractions;
 /// Fits an ordered list of learners and transforms as one learner. Created by <c>|</c>.
 /// <see cref="PipelineExtensions"/> documents the rules.
 /// </summary>
-internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
+internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHasGroups
 {
     private readonly object[] _steps; // each an ILearner or an ITransform, at least one a learner, none a pipeline
     private readonly int _lastLearner;
@@ -63,12 +63,18 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
 
     public DataSchema GetOutputSchema(DataSchema inputSchema) => CheckSteps(inputSchema, "input data");
 
-    public IModel Fit(LearnerInput input, CancellationToken ct = default)
+    public IModel Fit(LearnerInput input, CancellationToken ct = default) => Fit(input, output: false, ct).Model;
+
+    /// <summary>The training rows go through each step's own training output, where it has one.</summary>
+    public FitTransformResult FitTransform(LearnerInput input, CancellationToken ct = default)
+        => Fit(input, output: true, ct);
+
+    private FitTransformResult Fit(LearnerInput input, bool output, CancellationToken ct)
     {
-        IModel model;
+        FitTransformResult result;
         try
         {
-            model = FitSteps(input, ct);
+            result = FitSteps(input, output, ct);
         }
         catch (Exception error)
         {
@@ -76,10 +82,11 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
             throw;
         }
         _progress.OnCompleted();
-        return model;
+        return result;
     }
 
-    private Model FitSteps(LearnerInput input, CancellationToken ct)
+    /// <param name="output">Whether the training rows' output after all steps is wanted.</param>
+    private FitTransformResult FitSteps(LearnerInput input, bool output, CancellationToken ct)
     {
         var old = input.InitialModel is null ? null : FittedSteps(input.InitialModel);
         CheckSteps(input.TrainData.Schema, "training data");
@@ -96,6 +103,7 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
             ct.ThrowIfCancellationRequested();
             // Again, because a learner's exact output columns can depend on the data (feature selection).
             CheckStep(_steps[i], train.Schema, "training data", i + 1);
+            IDataHandle? trainOutput = null;
 
             if (_steps[i] is not ILearner learner)
             {
@@ -119,31 +127,55 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
                     old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);
 
                 IModel fitted;
+                IDataHandle? own = null;
                 using (learner.Progress.Subscribe(new Forwarder(_progress)))
-                    fitted = learner.Fit(stepInput, ct);
+                    // The rows that the step was fitted on are only needed if something learns from them or they are asked for.
+                    if (learner is IFitTransform labelled && (output || i < _lastLearner))
+                        (fitted, own) = labelled.FitTransform(stepInput, ct);
+                    else
+                        fitted = learner.Fit(stepInput, ct);
 
                 train = trainRows?.ReadOrSource ?? train;
+                if (own is not null)
+                    trainOutput = CheckOutput(own, fitted.Transform, train, i + 1);
                 validation = validationRows?.ReadOrSource ?? validation;
                 transforms.Add(fitted.Transform);
                 parameters.Add(fitted.Parameters);
             }
 
-            if (i < _steps.Length - 1)
+            if (i < _steps.Length - 1 || output)
             {
-                train = transforms[i].Apply(train);
+                train = trainOutput ?? transforms[i].Apply(train);
                 validation = validation is null ? null : transforms[i].Apply(validation);
             }
         }
 
         ct.ThrowIfCancellationRequested();
-        return new Model(
+        var model = new Model(
             new ComposedTransform([.. transforms]), new PipelineParameters(parameters), input.TrainData.Schema,
             ReadInTrainingOnly(transforms));
+        return new(model, train);
     }
 
-    /// <summary>
-    /// What each step became in a model fitted earlier by the same steps. A transform step has no parameters.
-    /// </summary>
+    /// <summary>A step's own training output has the rows and columns that its transform would give.</summary>
+    private IDataHandle CheckOutput(IDataHandle own, ITransform transform, IDataHandle train, int position)
+    {
+        string name = NameOf(_steps[position - 1]);
+        try
+        {
+            transform.GetOutputSchema(train.Schema).CheckSameColumns(own.Schema);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new InvalidOperationException(
+                $"Pipeline step {position} ({name}) gave a training output with other columns than its transform gives: {error.Message}", error);
+        }
+        if (own.RowCount is { } rows && train.RowCount is { } given && rows != given)
+            throw new InvalidOperationException(
+                $"Pipeline step {position} ({name}) gave a training output of {rows} rows for {given} training rows.");
+        return own;
+    }
+
     /// <summary>Columns that a learner reads and the transform it gave does not, such as the label.</summary>
     private HashSet<string> ReadInTrainingOnly(List<ITransform> fitted)
     {
@@ -155,6 +187,9 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
         return columns;
     }
 
+    /// <summary>
+    /// What each step became in a model fitted earlier by the same steps. A transform step has no parameters.
+    /// </summary>
     private (ITransform Transform, ILearnedParameters? Parameters)[] FittedSteps(IModel model)
     {
         if (model is not { Transform: ComposedTransform { Transforms: var transforms }, Parameters: PipelineParameters { Learners: var learned } })

@@ -10,6 +10,12 @@ public sealed partial class RtpTransport
     /// <summary>How often the transport asks the controller for its next decision (design section 4.0).</summary>
     internal static readonly TimeSpan ProcessInterval = TimeSpan.FromMilliseconds(25);
 
+    /// <summary>
+    /// How long a sender is given nothing to send before its share goes to the others (libwebrtc <c>video_send_stream_impl.cc</c>: an encoder that
+    /// produced nothing for 2 s leaves the allocator until its next frame). A camera that is off and a screen nobody shares take nothing then.
+    /// </summary>
+    internal static readonly TimeSpan IdleAfter = TimeSpan.FromSeconds(2);
+
     /// <summary>The share of the previous target a new <see cref="BandwidthChanged"/> must differ by when nothing else changed (design section 10: raised when the value changed beyond a threshold).</summary>
     private const double BandwidthChangeFraction = 0.05;
 
@@ -40,6 +46,7 @@ public sealed partial class RtpTransport
     private long targetBitrate;
     private long breakerCut = long.MaxValue;
     private int rtpStopped;
+    private int mediaHeld;
     private long lastPacingRate;
     private long lastPaddingRate;
     private long paddingSent;
@@ -130,7 +137,10 @@ public sealed partial class RtpTransport
     internal bool RtpStopped => Volatile.Read(ref rtpStopped) != 0;
 
     /// <summary>Gets a value indicating whether a sender of <paramref name="kind"/> may send now: false once the breaker stopped RTP, and for non-audio kinds while the breaker's cut holds.</summary>
-    internal bool MaySend(RtpMediaKind kind) => Volatile.Read(ref rtpStopped) == 0 && (kind == RtpMediaKind.Audio || Volatile.Read(ref breakerCut) == long.MaxValue);
+    internal bool MaySend(RtpMediaKind kind) => Volatile.Read(ref rtpStopped) == 0 && !MediaHeld && (kind == RtpMediaKind.Audio || Volatile.Read(ref breakerCut) == long.MaxValue);
+
+    /// <summary>Gets a value indicating whether the owner holds the transport's RTP (<see cref="SetMediaHeld"/>).</summary>
+    internal bool MediaHeld => Volatile.Read(ref mediaHeld) != 0;
 
     /// <summary>Gets the controller's target, which the retransmission budget is a share of (design section 3.5): the fixed rate in the test mode.</summary>
     internal long RetransmissionTargetBitrate => Volatile.Read(ref targetBitrate);
@@ -268,8 +278,17 @@ public sealed partial class RtpTransport
         }
     }
 
-    /// <summary>Gives the allocator a sender's changed state: active or not, its maximum and its priority. Called after the sender's lock was released.</summary>
+    /// <summary>
+    /// Gives the allocator a sender's changed state: active or not, its maximum and its priority. Called after the sender's lock was released. A sender
+    /// that asks for something else gets its share anew, also when it was idle.
+    /// </summary>
     internal void UpdateAllocation(RtpSender sender)
+    {
+        sender.NoteWork();
+        RenewAllocation(sender);
+    }
+
+    private void RenewAllocation(RtpSender sender)
     {
         if (sender.AllocationHandle is not { } handle)
         {
@@ -439,7 +458,7 @@ public sealed partial class RtpTransport
         NoteRoundTrip();
 
         // Audio never probes (design R8), nor does a video sender before its first media.
-        bool padCapable = HasPaddingCapableSender();
+        bool padCapable = !MediaHeld && HasPaddingCapableSender();
         current.SetCanProbe(padCapable && Volatile.Read(ref breakerCut) == long.MaxValue && options.Congestion.FixedRate is null);
         CongestionUpdate update = current.Process(now);
         if (breaker is { } circuit)
@@ -482,7 +501,7 @@ public sealed partial class RtpTransport
         for (int i = 0; i < update.ProbeClusterCount; i++)
         {
             // The breaker's verdict of this very step can still stop a cluster the controller asked for.
-            if (!cutActive && pacer.AddProbeCluster(update.GetProbeCluster(i)))
+            if (!cutActive && !MediaHeld && pacer.AddProbeCluster(update.GetProbeCluster(i)))
             {
                 wake = true;
             }
@@ -506,19 +525,31 @@ public sealed partial class RtpTransport
             return;
         }
 
-        int count = allocator.EncodingCount;
-        if (allocationScratch.Length < count)
+        long now = time.GetTimestamp();
+        foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
+        {
+            // What it asks is read again before its first share: it may have been negotiated just now.
+            sender.AwaitsNegotiation = sender.Allocation is null && !sender.CanSendNow;
+            if (sender.FollowIdle(now, cutActive && sender.Kind != RtpMediaKind.Audio) || sender.Allocation is null)
+            {
+                RenewAllocation(sender);
+            }
+        }
+
+        // A sender may be added or removed at any time: the allocator says how many entries it wrote, or needs.
+        int count;
+        while (!allocator.TryAllocate(target, allocationScratch, out count, out _))
         {
             allocationScratch = new EncodingAllocation[Math.Max(count, allocationScratch.Length * 2)];
         }
 
-        Span<EncodingAllocation> result = allocationScratch.AsSpan(0, count);
-        allocator.Allocate(target, result);
+        ReadOnlySpan<EncodingAllocation> result = allocationScratch.AsSpan(0, count);
         PublishLimits();
         bool deliver = false;
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.AllocationHandle is not { } handle)
+            // A sender that never could send has no share yet: told "nothing", it would read as a path without room.
+            if (sender.IsIdle || sender.AwaitsNegotiation || sender.AllocationHandle is not { } handle)
             {
                 continue;
             }

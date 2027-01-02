@@ -35,7 +35,7 @@ public sealed class HostCommandTests
     {
         string[] there = [@"C:\Program Files\nodejs\npx.cmd"];
         Assert.Equal(
-            [@"C:\Windows\System32\cmd.exe", "/d", "/c", "call", @"C:\Program Files\nodejs\npx.cmd", "-y", "@scope/server"],
+            [@"C:\Windows\System32\cmd.exe", "/d", "/v:off", "/c", "call", @"C:\Program Files\nodejs\npx.cmd", "-y", "@scope/server"],
             HostCommand.Resolve(["npx", "-y", "@scope/server"], @"C:\Program Files\nodejs", System32, there.Contains));
         foreach (string argument in new[] { "a&calc", "%PATH%", "\"", "a>b", "a\nb" })
             Assert.Throws<ArgumentException>(() => HostCommand.Resolve(["npx", argument], @"C:\Program Files\nodejs", System32, there.Contains));

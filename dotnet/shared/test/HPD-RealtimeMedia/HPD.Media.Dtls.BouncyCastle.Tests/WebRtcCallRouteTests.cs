@@ -60,7 +60,7 @@ public sealed class WebRtcCallRouteTests
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }, alice);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp }, alice);
 
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
         Assert.Same(alice, hosted.From);
@@ -86,7 +86,7 @@ public sealed class WebRtcCallRouteTests
             });
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }, caller: null);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp }, caller: null);
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
         _ = hosted.HangUpAsync().AsTask();
         Assert.True(reporting.Wait(Timeout));
@@ -122,14 +122,14 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
         WebRtcOfferResponse response = await endpoint.HandleOfferAsync(
-            new WebRtcOfferRequest { Sdp = client.LocalDescription },
+            new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp },
             alice,
             (call, ct) =>
             {
                 own.TrySetResult(call);
                 return Task.Delay(System.Threading.Timeout.Infinite, ct);
             });
-        await client.AcceptAnswerAsync(response.Sdp);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = response.Sdp });
 
         Call handled = await own.Task.WaitAsync(Timeout);
         Assert.Equal(response.PcId, handled.Id);
@@ -144,7 +144,7 @@ public sealed class WebRtcCallRouteTests
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
 
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
         Assert.Null(hosted.From);
@@ -158,12 +158,12 @@ public sealed class WebRtcCallRouteTests
         await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall first = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription }, alice);
+        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription.Sdp }, alice);
         Assert.True(host.TryGetCall(admitted.PcId, out Call? old));
 
         await using WebRtcCall second = await WebRtcCall.OfferAsync(Options);
         WebRtcOfferResponse restarted = await endpoint.HandleOfferAsync(
-            new WebRtcOfferRequest { Sdp = second.LocalDescription, PcId = admitted.PcId, RestartPc = true });
+            new WebRtcOfferRequest { Sdp = second.LocalDescription.Sdp, PcId = admitted.PcId, RestartPc = true });
 
         Assert.Equal(admitted.PcId, restarted.PcId);
         await old!.WaitForEndAsync().WaitAsync(Timeout);
@@ -183,11 +183,11 @@ public sealed class WebRtcCallRouteTests
         await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall first = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription }, alice);
+        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription.Sdp }, alice);
 
         await using WebRtcCall second = await WebRtcCall.OfferAsync(Options);
         WebRtcOfferResponse restarted = await endpoint.HandleOfferAsync(
-            new WebRtcOfferRequest { Sdp = second.LocalDescription, PcId = admitted.PcId, RestartPc = true }, bob);
+            new WebRtcOfferRequest { Sdp = second.LocalDescription.Sdp, PcId = admitted.PcId, RestartPc = true }, bob);
 
         Assert.True(host.TryGetCall(restarted.PcId, out Call? replacement));
         Assert.Same(bob, replacement.From);
@@ -202,7 +202,7 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
         WebRtcOfferResponse response = await endpoint.HandleOfferAsync(
-            new WebRtcOfferRequest { Sdp = client.LocalDescription, PcId = "pc_gone", RestartPc = true }, carol);
+            new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp, PcId = "pc_gone", RestartPc = true }, carol);
 
         Assert.Equal("pc_gone", response.PcId);
         Assert.True(host.TryGetCall("pc_gone", out Call? hosted));
@@ -216,14 +216,14 @@ public sealed class WebRtcCallRouteTests
         await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }, alice);
-        await client.AcceptAnswerAsync(admitted.Sdp);
+        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp }, alice);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = admitted.Sdp });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.True(host.TryGetCall(admitted.PcId, out Call? running));
         await running.WaitForConnectedAsync().WaitAsync(Timeout);
 
         WebRtcOfferResponse renegotiated = await endpoint.HandleOfferAsync(
-            new WebRtcOfferRequest { Sdp = client.LocalDescription, PcId = admitted.PcId },
+            new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp, PcId = admitted.PcId },
             new CallParty { UserId = "mallory" });
 
         Assert.Equal(admitted.PcId, renegotiated.PcId);
@@ -242,8 +242,8 @@ public sealed class WebRtcCallRouteTests
         IAudioSink offererOutbound = offerer.Audio.Outbound;
 
         // A listen-only client (for example a browser with no microphone) offers recvonly.
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(WithDirection(offerer.LocalDescription, "recvonly"), Options);
-        Assert.Contains("a=sendonly", answerer.LocalDescription, StringComparison.Ordinal);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription with { Sdp = WithDirection(offerer.LocalDescription.Sdp, "recvonly") }, Options);
+        Assert.Contains("a=sendonly", answerer.LocalDescription.Sdp, StringComparison.Ordinal);
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
@@ -269,8 +269,8 @@ public sealed class WebRtcCallRouteTests
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         IAudioSource offererInbound = offerer.Audio.Inbound;
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(WithDirection(offerer.LocalDescription, "sendonly"), Options);
-        Assert.Contains("a=recvonly", answerer.LocalDescription, StringComparison.Ordinal);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription with { Sdp = WithDirection(offerer.LocalDescription.Sdp, "sendonly") }, Options);
+        Assert.Contains("a=recvonly", answerer.LocalDescription.Sdp, StringComparison.Ordinal);
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
@@ -300,7 +300,7 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
 
         // The answer is edited to receive only: the offerer then only sends.
-        await offerer.AcceptAnswerAsync(WithDirection(answerer.LocalDescription, "recvonly"));
+        await offerer.AcceptAnswerAsync(answerer.LocalDescription with { Sdp = WithDirection(answerer.LocalDescription.Sdp, "recvonly") });
 
         Assert.True(offerer.Audio.State.CanSend);
         Assert.False(offerer.Audio.State.CanReceive);
@@ -322,7 +322,7 @@ public sealed class WebRtcCallRouteTests
         Assert.True(await states.MoveNextAsync());
         Assert.Equal(both, states.Current);
 
-        await answerer.RenegotiateAsync(WithDirection(offerer.LocalDescription, "sendonly")).WaitAsync(Timeout);
+        await answerer.RenegotiateAsync(offerer.LocalDescription with { Sdp = WithDirection(offerer.LocalDescription.Sdp, "sendonly") }).WaitAsync(Timeout);
         Assert.True(await states.MoveNextAsync().AsTask().WaitAsync(Timeout));
         Assert.Equal(new CallAudioState { CanReceive = true }, states.Current);
 
@@ -344,7 +344,7 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
         var refused = await Assert.ThrowsAsync<CallException>(
-            () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }));
+            () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp }));
 
         Assert.Equal(CallFailure.InvalidState, refused.Reason);
         Assert.Contains("stopped", refused.Message, StringComparison.Ordinal);
@@ -360,8 +360,8 @@ public sealed class WebRtcCallRouteTests
         await using var second = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall a = await WebRtcCall.OfferAsync(Options);
         await using WebRtcCall b = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse ours = await first.HandleOfferAsync(new WebRtcOfferRequest { Sdp = a.LocalDescription });
-        WebRtcOfferResponse theirs = await second.HandleOfferAsync(new WebRtcOfferRequest { Sdp = b.LocalDescription });
+        WebRtcOfferResponse ours = await first.HandleOfferAsync(new WebRtcOfferRequest { Sdp = a.LocalDescription.Sdp });
+        WebRtcOfferResponse theirs = await second.HandleOfferAsync(new WebRtcOfferRequest { Sdp = b.LocalDescription.Sdp });
         Assert.True(host.TryGetCall(ours.PcId, out Call? ourCall));
 
         await first.DisposeAsync();
@@ -388,7 +388,7 @@ public sealed class WebRtcCallRouteTests
         var endpoint = new WebRtcCallEndpoint(host, slow);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
-        Task<WebRtcOfferResponse> offer = endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+        Task<WebRtcOfferResponse> offer = endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
         await ReceiveAsync(silentStun).WaitAsync(Timeout);   // the offer is mid-gathering
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await endpoint.DisposeAsync().AsTask().WaitAsync(Timeout);
@@ -401,7 +401,7 @@ public sealed class WebRtcCallRouteTests
         // The host still admits calls: the cancelled admission released its reservation.
         await using var next = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall again = await WebRtcCall.OfferAsync(Options);
-        await next.HandleOfferAsync(new WebRtcOfferRequest { Sdp = again.LocalDescription });
+        await next.HandleOfferAsync(new WebRtcOfferRequest { Sdp = again.LocalDescription.Sdp });
         Assert.Equal(1, host.ActiveCalls);
     }
 
@@ -424,7 +424,7 @@ public sealed class WebRtcCallRouteTests
                 .Select(client => Task.Run(() =>
                 {
                     go.Wait();
-                    return endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+                    return endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
                 }))
                 .ToArray();
             Task[] disposals = [Task.Run(async () => { go.Wait(); await Task.Delay(5); await endpoint.DisposeAsync(); }),
@@ -468,7 +468,7 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
         var refused = await Assert.ThrowsAsync<CallException>(
-            () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }));
+            () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp }));
 
         Assert.Equal(CallFailure.InvalidState, refused.Reason);
         Assert.Contains("host is stopped", refused.Message, StringComparison.Ordinal);
@@ -485,8 +485,8 @@ public sealed class WebRtcCallRouteTests
         await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
         var endpoint = new WebRtcCallEndpoint(host, logged);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription }, alice);
-        await client.AcceptAnswerAsync(response.Sdp);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp }, alice);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = response.Sdp });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
         await hosted.WaitForConnectedAsync().WaitAsync(Timeout);
@@ -534,23 +534,23 @@ public sealed class WebRtcCallRouteTests
         await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
         await using var endpoint = new WebRtcCallEndpoint(host, Options with { LoggerFactory = logs });
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
-        await client.AcceptAnswerAsync(admitted.Sdp);
+        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = admitted.Sdp });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.True(host.TryGetCall(admitted.PcId, out Call? running));
         await running.WaitForConnectedAsync().WaitAsync(Timeout);
 
-        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription, PcId = admitted.PcId });
+        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp, PcId = admitted.PcId });
         Assert.Single(logs.WithId(5003));
         Assert.Single(logs.WithId(5062));
 
         // New ICE credentials: an ICE restart.
-        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = WithIceCredentials(client.LocalDescription, "rst1"), PcId = admitted.PcId });
+        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = WithIceCredentials(client.LocalDescription.Sdp, "rst1"), PcId = admitted.PcId });
         CapturedLog restart = Assert.Single(logs.WithId(5059));
         Assert.Equal(LogLevel.Information, restart.Level);
 
         await using WebRtcCall replacement = await WebRtcCall.OfferAsync(Options);
-        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = replacement.LocalDescription, PcId = admitted.PcId, RestartPc = true });
+        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = replacement.LocalDescription.Sdp, PcId = admitted.PcId, RestartPc = true });
         CapturedLog restartPc = Assert.Single(logs.WithId(5002));
         Assert.Equal(LogLevel.Information, restartPc.Level);
         Assert.Equal(admitted.PcId, restartPc["CallId"]);
@@ -564,7 +564,7 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(logged);
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
         await using WebRtcCall stranger = await WebRtcCall.OfferAsync(Options);
-        await offerer.AcceptAnswerAsync(ReplaceFingerprint(answerer.LocalDescription, stranger.LocalDescription));
+        await offerer.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = ReplaceFingerprint(answerer.LocalDescription.Sdp, stranger.LocalDescription.Sdp) });
         await Assert.ThrowsAsync<CallException>(() => offerer.WaitForConnectedAsync().WaitAsync(Timeout));
 
         CapturedLog dtls = Assert.Single(logs.WithId(5054));
@@ -613,9 +613,9 @@ public sealed class WebRtcCallRouteTests
 
         // Both servers ran at once within the one budget, not 3 s each in turn, and the call keeps its host candidate.
         Assert.InRange(gathering, unreachable.GatheringTimeout * 0.9, unreachable.GatheringTimeout + TimeSpan.FromSeconds(3));
-        Assert.Contains("typ host", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.DoesNotContain("typ srflx", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.DoesNotContain("typ relay", offerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("typ host", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.DoesNotContain("typ srflx", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.DoesNotContain("typ relay", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
         Assert.Empty(logs.WithId(5051));
 
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
@@ -656,9 +656,9 @@ public sealed class WebRtcCallRouteTests
 
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(options);
 
-        Assert.Contains("typ host", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("203.0.113.44", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("typ srflx", offerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("typ host", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("203.0.113.44", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("typ srflx", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
 
         // Gathering reports its outcome as it completes, which can land just after the description under load.
         await WaitUntilAsync(() => logs.WithId(5155).Count == 1);
@@ -688,8 +688,8 @@ public sealed class WebRtcCallRouteTests
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(options);
 
         Assert.InRange(clock.Elapsed, options.GatheringTimeout * 0.75, options.GatheringTimeout + TimeSpan.FromSeconds(3));
-        Assert.Contains("typ host", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("typ relay", offerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("typ host", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("typ relay", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
         Assert.Single(turn.RelayedEndPoints);
     }
 
@@ -726,8 +726,8 @@ public sealed class WebRtcCallRouteTests
 
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(options);
 
-        Assert.Contains("typ host", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.DoesNotContain("typ relay", offerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("typ host", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.DoesNotContain("typ relay", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
         await WaitUntilAsync(() => logs.WithId(5154).Count == 1);
         CapturedLog refused = Assert.Single(logs.WithId(5154));
         Assert.Equal(LogLevel.Warning, refused.Level);

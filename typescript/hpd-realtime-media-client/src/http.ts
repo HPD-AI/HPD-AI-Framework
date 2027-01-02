@@ -19,9 +19,10 @@ export interface SignalingOptions {
 
 /**
  * Why a call failed on the client side, beyond the server's reasons. `dtmf_unavailable`: the call cannot send DTMF
- * now (closed, receive-only, or the browser negotiated no telephone-event).
+ * now (closed, receive-only, or the browser negotiated no telephone-event). `media_denied`: a lost microphone or camera
+ * is not opened again, because the permission to use it was taken away.
  */
-export type RealtimeMediaClientReason = 'network' | 'unexpected_response' | 'media_unavailable' | 'dtmf_unavailable';
+export type RealtimeMediaClientReason = 'network' | 'unexpected_response' | 'media_unavailable' | 'dtmf_unavailable' | 'media_denied';
 
 /**
  * A refused or failed signaling request. `reason` is the server's reason from its
@@ -31,13 +32,16 @@ export class RealtimeMediaError extends Error {
   readonly reason: CallFailure | RealtimeMediaClientReason;
   readonly status: number | undefined;
   readonly problem: unknown;
+  /** The browser's own name for why a device or screen could not be opened, such as `NotReadableError`. */
+  readonly browserError: string | undefined;
 
-  constructor(reason: CallFailure | RealtimeMediaClientReason, message: string, status?: number, problem?: unknown) {
+  constructor(reason: CallFailure | RealtimeMediaClientReason, message: string, status?: number, problem?: unknown, browserError?: string) {
     super(message);
     this.name = 'RealtimeMediaError';
     this.reason = reason;
     this.status = status;
     this.problem = problem;
+    this.browserError = browserError;
   }
 }
 
