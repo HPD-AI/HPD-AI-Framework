@@ -467,20 +467,24 @@ public sealed class TypeScriptSdkGenerator
         for a video-only page at a server without video.
 
         A dropped connection restarts ICE on the same call, with tries after 0.5, 1, 2 and then every 5 s for two
-        minutes (`reconnect.limitMs`); then `state` is `failed`. Every signaling request for a call that exists
+        minutes (`reconnect.limitMs`); then `state` is `failed`. Each wait is drawn at random from half to one and a half times that. Every signaling request for a call that exists
         has 5 s and is then aborted, except one that starts over (below), which has up to 15 s. When the browser says it is online, or the page wakes or becomes visible with
-        a broken connection, the client waits 2 s for ICE and then tries at once. A server that answers a try with
+        a broken connection, also one that `failed`, the client waits 2 to 2.5 s for ICE and then tries at once. A server that answers a try with
         a refusal ends the tries. `restart()` gives up a try under way and starts its own.
 
-        If the server no longer has the call, the client starts over under the same id with the same sections and
-        live tracks, and raises `restarted`: the server ended the first call, and its handler runs anew. To find
-        the earlier conversation, send a key of your own with every request (`headers`) and let the application
-        look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
+        When the connection is over for good, the client comes back with a new one, with the same sections and live tracks. The
+        server waits 60 s for it (`ReturnTimeout`): **the same call goes on**, with its handler, and the page hears only `state`.
+        The client proves that the call is its own with a token the server gave it, which it keeps in memory: a page that is
+        reloaded gets a new call. After that time the server answers with a new call, and the client raises `restarted`: the
+        first call ended, and its handler runs anew. To find the earlier conversation, send a key of your own with every
+        request (`headers`) and let the application look it up. What the page set on a sender of `peerConnection` (a bitrate
+        limit, `degradationPreference`) goes on with the new connection. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
         not, since sharing needs a click: if either ended meanwhile, neither is sent.
 
         ## Statistics, DTMF, closing
 
-        `stats()` returns `{ roundTripTime, audio, video, screen, screenAudio }`. `audio` and `screenAudio` have `receivedPackets`,
+        `stats()` returns `{ roundTripTime, audio, video, screen, screenAudio, reconnects }`. `reconnects` says what happened when the
+        connection dropped: each try, how it ended, and what the browser said of its network. `audio` and `screenAudio` have `receivedPackets`,
         `lostPackets`, `droppedPackets`, `sentPackets`, `jitter` and `codec`. `video` and `screen` each have
         `inbound` (frames, dropped frames, keyframes, freezes, size, frame rate, bitrate, codec) and
         `outbound`, with the captured `source` and an `encodings` list of one. Times are in seconds, counters
@@ -503,10 +507,9 @@ public sealed class TypeScriptSdkGenerator
           with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
         - Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
           and Safari 27.2, measured between two connections in one page.
-        - Firefox: after the network was gone, the call may come back as a new one (`restarted`) where Chrome
-          continues the old one. Its data channel sends a heartbeat about every 30 s, and Firefox 161 fails the
-          connection's encryption for good when one falls in the time an ICE restart has no path. So a short
-          outage mostly keeps the call, and one of half a minute or more does not.
+        - Firefox: a network that is gone for half a minute often costs the connection for good, where Chrome's recovers. Its
+          data channel sends a heartbeat about every 30 s, and Firefox 161 fails the connection's encryption when one falls in
+          the time an ICE restart has no path. The call goes on over a new connection all the same.
         - Firefox 161 gathers no candidates in the second and later pages opened at `localhost`, so a call does not
           connect there. Open the page at `127.0.0.1` while developing.
 
@@ -548,6 +551,8 @@ public sealed class TypeScriptSdkGenerator
         - A camera or screen is sent only while the server's application reads it (contract 3.2.0).
         - Every offer names its sections (`sections`, contract 3.3.0), and the server no longer goes by their
           order. A page that offers a screen section of its own must name it.
+        - A call that comes back after an outage is the same call at the server, and `restarted` is raised only for a new one
+          (contract 3.4.0). A new one has an id of its own.
 
         ## Contract
 

@@ -123,7 +123,11 @@ public enum CallFailure
     /// was far beyond what a TCP flow would get on the path. The call ends; a new call on the same 5-tuple waits at least the breaker's triggering interval.
     /// </summary>
     [JsonStringEnumMemberName("media_congested")]
-    MediaCongested
+    MediaCongested,
+
+    /// <summary>A signaling request for a running call did not prove that it comes from the call's own client: its token is missing or wrong, or it names another user.</summary>
+    [JsonStringEnumMemberName("resume_denied")]
+    ResumeDenied
 }
 
 /// <summary>A failed call operation, with the reason.</summary>

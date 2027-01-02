@@ -1,3 +1,4 @@
+using HPD.Agent.Tests.SourceGenerator;
 using System.Collections.Immutable;
 using HPD.Agent.SourceGenerator.SourceGeneration;
 using Microsoft.CodeAnalysis;
@@ -15,7 +16,7 @@ public class AgentConfigGeneratorTests
     {
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
         var references = AppDomain.CurrentDomain.GetAssemblies()
-            .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location)).Select(a => (MetadataReference)MetadataReference.CreateFromFile(a.Location)).ToArray();
+            .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location)).Select(a => (MetadataReference)SharedReference.To(a.Location)).ToArray();
         var compilation = CSharpCompilation.Create("AgentConfigSnippet" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(Header + body, parseOptions)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));

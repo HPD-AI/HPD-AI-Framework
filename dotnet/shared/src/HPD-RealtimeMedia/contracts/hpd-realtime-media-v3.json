@@ -1,9 +1,9 @@
 {
-  "openapi": "3.1.2",
+  "openapi": "3.1.1",
   "info": {
     "title": "HPD Realtime Media signaling",
     "description": "Offer/answer, candidate trickle, and hang-up for WebRtcCallEndpoint; offers and candidates use the JSON shape of pipecat\u0027s SmallWebRTC.",
-    "version": "3.3.0"
+    "version": "3.4.0"
   },
   "paths": {
     "/offer": {
@@ -36,6 +36,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -106,6 +116,16 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallProblem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -140,6 +160,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -186,7 +216,8 @@
           "not_acceptable",
           "connection_lost",
           "media_not_supported",
-          "media_congested"
+          "media_congested",
+          "resume_denied"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as \u0060unknown_call\u0060."
       },
@@ -271,6 +302,13 @@
               "$ref": "#/components/schemas/WebRtcCandidate"
             },
             "description": "Gets the candidates."
+          },
+          "resume_token": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the token the answer to the call\u0027s first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows\nnone. Once a client has sent it, every request for the call needs it."
           }
         },
         "description": "Trickled candidates for a call: \u0060{\u0022pc_id\u0022, \u0022candidates\u0022: [...]}\u0060."
@@ -284,6 +322,13 @@
           "pc_id": {
             "type": "string",
             "description": "Gets the id of the call to end."
+          },
+          "resume_token": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the token the answer to the call\u0027s first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows\nnone. Once a client has sent it, every request for the call needs it."
           }
         },
         "description": "A hang-up sent by a client that ends its call: \u0060{\u0022pc_id\u0022}\u0060."
@@ -324,7 +369,14 @@
               "null",
               "boolean"
             ],
-            "description": "Gets a value indicating whether to replace the call with a new one under the same id."
+            "description": "Gets a value indicating whether the offer is the first of a new connection. With the call\u0027s token the call goes on over it; a call\nthat is gone is answered with a new one. Without a token a running call ends, and a new one takes its id."
+          },
+          "resume_token": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the token the answer to the call\u0027s first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows\nnone. Once a client has sent it, every request for the call needs it."
           }
         },
         "description": "An offer posted by a client: \u0060{\u0022sdp\u0022, \u0022type\u0022, \u0022pc_id\u0022}\u0060, as pipecat\u0027s SmallWebRTC sends it, and \u0060sections\u0060."
@@ -355,6 +407,13 @@
           "pc_id": {
             "type": "string",
             "description": "Gets the call id to send with later offers and candidates."
+          },
+          "resume_token": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the token of a new call, or null when the offer was for a call the client has already: also one it returned to with\n\u0060restart_pc\u0060. It proves that a later request comes from the same client, so the client sends it with each, keeps it in memory and\nshows it to nobody."
           }
         },
         "description": "The answer returned to the client."

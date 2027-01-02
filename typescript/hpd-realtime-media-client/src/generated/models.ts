@@ -22,7 +22,8 @@ export type CallFailure =
   | 'not_acceptable'
   | 'connection_lost'
   | 'media_not_supported'
-  | 'media_congested';
+  | 'media_congested'
+  | 'resume_denied';
 
 /** Every `CallFailure` value, in contract order. */
 export const CallFailureValues = [
@@ -47,6 +48,7 @@ export const CallFailureValues = [
   'connection_lost',
   'media_not_supported',
   'media_congested',
+  'resume_denied',
 ] as const;
 
 /**
@@ -83,12 +85,22 @@ export interface WebRtcCandidateRequest {
   pc_id: string;
   /** Gets the candidates. */
   candidates: WebRtcCandidate[];
+  /**
+   * Gets the token the answer to the call's first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows
+   * none. Once a client has sent it, every request for the call needs it.
+   */
+  resume_token?: string | null;
 }
 
 /** A hang-up sent by a client that ends its call: `{"pc_id"}`. */
 export interface WebRtcHangUpRequest {
   /** Gets the id of the call to end. */
   pc_id: string;
+  /**
+   * Gets the token the answer to the call's first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows
+   * none. Once a client has sent it, every request for the call needs it.
+   */
+  resume_token?: string | null;
 }
 
 /** An offer posted by a client: `{"sdp", "type", "pc_id"}`, as pipecat's SmallWebRTC sends it, and `sections`. */
@@ -104,8 +116,16 @@ export interface WebRtcOfferRequest {
   type?: string;
   /** Gets the call this offer renegotiates, or null for a new call. */
   pc_id?: string | null;
-  /** Gets a value indicating whether to replace the call with a new one under the same id. */
+  /**
+   * Gets a value indicating whether the offer is the first of a new connection. With the call's token the call goes on over it; a call
+   * that is gone is answered with a new one. Without a token a running call ends, and a new one takes its id.
+   */
   restart_pc?: boolean | null;
+  /**
+   * Gets the token the answer to the call's first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows
+   * none. Once a client has sent it, every request for the call needs it.
+   */
+  resume_token?: string | null;
 }
 
 /** The answer returned to the client. */
@@ -118,6 +138,12 @@ export interface WebRtcOfferResponse {
   type?: string;
   /** Gets the call id to send with later offers and candidates. */
   pc_id: string;
+  /**
+   * Gets the token of a new call, or null when the offer was for a call the client has already: also one it returned to with
+   * `restart_pc`. It proves that a later request comes from the same client, so the client sends it with each, keeps it in memory and
+   * shows it to nobody.
+   */
+  resume_token?: string | null;
 }
 
 /** What a media section of a browser call is for, said by whoever offers it. */

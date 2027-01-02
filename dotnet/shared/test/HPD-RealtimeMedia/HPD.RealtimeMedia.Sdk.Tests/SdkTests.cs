@@ -145,6 +145,7 @@ public sealed class SdkTests
                 Assert.Equal((string)fixture["expectedBody"]!["sdp"]!, request.Sdp);
                 Assert.Equal((string?)fixture["expectedBody"]!["pc_id"], request.PcId);
                 Assert.Equal((bool?)fixture["expectedBody"]!["restart_pc"], request.RestartPc);
+                Assert.Equal((string?)fixture["expectedBody"]!["resume_token"], request.ResumeToken);
                 Assert.Equal(
                     fixture["expectedBody"]!["sections"]!.AsObject().Select(named => (named.Key, (string)named.Value!)),
                     request.Sections!.Select(named => (named.Key, JsonSerializer.SerializeToNode(named.Value, WebRtcCallJsonContext.Default.WebRtcSectionKind)!.GetValue<string>())));
@@ -165,6 +166,7 @@ public sealed class SdkTests
                 WebRtcCandidateRequest request = JsonSerializer.Deserialize(body, WebRtcCallJsonContext.Default.WebRtcCandidateRequest)!;
                 JsonArray expected = fixture["expectedBody"]!["candidates"]!.AsArray();
                 Assert.Equal(expected.Count, request.Candidates.Count);
+                Assert.Equal((string?)fixture["expectedBody"]!["resume_token"], request.ResumeToken);
                 for (int i = 0; i < expected.Count; i++)
                 {
                     Assert.Equal((string)expected[i]!["candidate"]!, request.Candidates[i].Candidate);
@@ -196,7 +198,7 @@ public sealed class SdkTests
         }
 
         Assert.Equal(1, checkedCount);
-        Assert.Equal(29, LoadFixtures().Count());
+        Assert.Equal(31, LoadFixtures().Count());
     }
 
     private static IEnumerable<JsonNode> LoadFixtures() =>

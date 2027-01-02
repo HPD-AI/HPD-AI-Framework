@@ -85,7 +85,7 @@ public sealed class EventCompositionDiagnosticsTests
     {
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
-            .Select(static path => MetadataReference.CreateFromFile(path));
+            .Select(static path => SharedReference.To(path));
         var compilation = CSharpCompilation.Create(
             "event-composition-diagnostics",
             [CSharpSyntaxTree.ParseText(Contracts), CSharpSyntaxTree.ParseText(source)],

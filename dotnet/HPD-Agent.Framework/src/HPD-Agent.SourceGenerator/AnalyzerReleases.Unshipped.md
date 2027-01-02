@@ -15,6 +15,7 @@ HPDCFG015 | HPD.Agent.Config | Error | [AgentConfig] member type validation
 HPDCFG016 | HPD.Agent.Config | Error | [AgentConfig(AgentSection = true)] declaration validation
 HPDCFG017 | HPD.Agent.Config | Error | Setting section name collides with a core member or another section
 HPDCFG020 | HPD.Configuration | Error | Component takes a settings record with [RunConfig] members plainly
+HPDENV001 | HPD.Agent.Environment | Warning | A harness that uses the environment opens files or starts programs past it
 HPDHIN009 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN010 | HPD.Activation | Error | ToolHarness construction validation
 HPDHIN011 | HPD.Activation | Error | ToolHarness construction validation

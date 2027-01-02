@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="../HPD-Agent.Tests/Core/ProviderManifestContractsTests.cs" Link="Core/ProviderManifestContractsTests.cs" />
     <Compile Include="../HPD-Agent.Tests/SourceGenerator/ProviderManifestSourceGeneratorTests.cs" Link="SourceGenerator/ProviderManifestSourceGeneratorTests.cs" />
+    <Compile Include="../HPD-Agent.Tests/SourceGenerator/SharedReference.cs" Link="SourceGenerator/SharedReference.cs" />
     <ProjectReference Include="../../src/HPD-Agent/HPD-Agent.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" />
   </ItemGroup>

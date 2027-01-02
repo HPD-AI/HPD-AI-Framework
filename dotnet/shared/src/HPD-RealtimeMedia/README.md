@@ -253,7 +253,9 @@ only if its page asked to receive video.
 ## A browser without a network
 
 A `WebRtcCall` whose browser stops answering is `Disconnected` after 8 s and waits for it
-`WebRtcCallOptions.ReconnectTimeout`, 30 s by default and at most, before it fails with `ice_failed`. Meanwhile it sends no
+`WebRtcCallOptions.ReconnectTimeout`, 30 s by default and at most. Then the connection is over, and the call waits
+for the page to return with a new one, until `ReturnTimeout` after the last answer (60 s by default), before it fails with
+`ice_failed`. Meanwhile it sends no
 RTP (RTCP and ICE consent checks go on): playbacks of every audio wait and go on where they were, audio written live is
 dropped, pictures start again with a keyframe, and the circuit breaker and the bandwidth estimate do not count the gap. An
 ICE restart brings the same call back, over the old network or a new one; a newer restart replaces one that still runs.
@@ -261,11 +263,13 @@ A page that closes still ends its call at once. LiveKit rooms have their own rec
 
 ## Signaling
 
-`MapCalls` serves signaling contract 3.3.0 for each WebRTC route. Offers and candidates use
+`MapCalls` serves signaling contract 3.4.0 for each WebRTC route. Offers and candidates use
 pipecat's SmallWebRTC JSON, so its clients also work unchanged:
 
-- `POST /offer` with `{sdp, sections, type, pc_id, restart_pc}` answers a new call, or renegotiates the
-  call named by `pc_id` (an ICE restart included). `restart_pc` replaces a call the server lost.
+- `POST /offer` with `{sdp, sections, type, pc_id, restart_pc, resume_token}` answers a new call, or renegotiates the
+  call named by `pc_id` (an ICE restart included). The answer to a new call has a `resume_token`, which HPD's client sends
+  with every request; the server then refuses one without it (`resume_denied`, 403). `restart_pc` with the token brings a
+  page back to its call over a new connection. Without a token, or for a call that is gone, it gets a new call.
   `sections` says what the SDP's sections are by `mid` (`voice`, `camera`, `screen`, `screenAudio`), and the answer
   has it too; a page that shares a screen or its sound must send it
   ([HPD-Calls.WebRTC](src/HPD-Calls.WebRTC/README.md#sections)).

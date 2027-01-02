@@ -93,7 +93,7 @@ internal sealed class McpHostServer : IAgentCompanion
         }
 
         // Also when it has ended: on Windows the ones it started are found by it as long as it is held.
-        try { _process.Kill(entireProcessTree: true); }
+        try { _process.KillTree(); }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
         _process.Dispose();
     }

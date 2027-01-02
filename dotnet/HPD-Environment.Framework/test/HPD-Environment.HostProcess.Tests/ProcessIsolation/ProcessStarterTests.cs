@@ -3,6 +3,7 @@ namespace HPD.Environment.HostProcess.Tests.ProcessIsolation;
 using System.Diagnostics;
 using FluentAssertions;
 using HPD.Environment.HostProcess;
+using HPD.Environment.Runtime;
 
 public sealed class ProcessStarterTests
 {
@@ -28,7 +29,7 @@ public sealed class ProcessStarterTests
         }
         finally
         {
-            if (!sandbox.HasExited) sandbox.Kill(entireProcessTree: true);
+            if (!sandbox.HasExited) sandbox.KillTree();
         }
     }
 

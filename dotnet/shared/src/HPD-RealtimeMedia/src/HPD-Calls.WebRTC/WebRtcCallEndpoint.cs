@@ -3,6 +3,7 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using HPD.Calls;
 using Microsoft.Extensions.Logging;
@@ -32,9 +33,20 @@ public sealed class WebRtcOfferRequest
     [JsonPropertyName("pc_id")]
     public string? PcId { get; init; }
 
-    /// <summary>Gets a value indicating whether to replace the call with a new one under the same id.</summary>
+    /// <summary>
+    /// Gets a value indicating whether the offer is the first of a new connection. With the call's token the call goes on over it; a call
+    /// that is gone is answered with a new one. Without a token a running call ends, and a new one takes its id.
+    /// </summary>
     [JsonPropertyName("restart_pc")]
     public bool? RestartPc { get; init; }
+
+    /// <summary>
+    /// Gets the token the answer to the call's first offer gave (<see cref="WebRtcOfferResponse.ResumeToken"/>), or null from a client that knows
+    /// none. Once a client has sent it, every request for the call needs it.
+    /// </summary>
+    [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResumeToken { get; init; }
 }
 
 /// <summary>The answer returned to the client.</summary>
@@ -55,6 +67,15 @@ public sealed class WebRtcOfferResponse
     /// <summary>Gets the call id to send with later offers and candidates.</summary>
     [JsonPropertyName("pc_id")]
     public required string PcId { get; init; }
+
+    /// <summary>
+    /// Gets the token of a new call, or null when the offer was for a call the client has already: also one it returned to with
+    /// <c>restart_pc</c>. It proves that a later request comes from the same client, so the client sends it with each, keeps it in memory and
+    /// shows it to nobody.
+    /// </summary>
+    [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResumeToken { get; init; }
 }
 
 /// <summary>Trickled candidates for a call: <c>{"pc_id", "candidates": [...]}</c>.</summary>
@@ -67,6 +88,14 @@ public sealed class WebRtcCandidateRequest
     /// <summary>Gets the candidates.</summary>
     [JsonPropertyName("candidates")]
     public required IReadOnlyList<WebRtcCandidate> Candidates { get; init; }
+
+    /// <summary>
+    /// Gets the token the answer to the call's first offer gave (<see cref="WebRtcOfferResponse.ResumeToken"/>), or null from a client that knows
+    /// none. Once a client has sent it, every request for the call needs it.
+    /// </summary>
+    [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResumeToken { get; init; }
 }
 
 /// <summary>One trickled candidate, as <c>RTCIceCandidate.toJSON()</c> gives it in snake case.</summary>
@@ -91,6 +120,14 @@ public sealed class WebRtcHangUpRequest
     /// <summary>Gets the id of the call to end.</summary>
     [JsonPropertyName("pc_id")]
     public required string PcId { get; init; }
+
+    /// <summary>
+    /// Gets the token the answer to the call's first offer gave (<see cref="WebRtcOfferResponse.ResumeToken"/>), or null from a client that knows
+    /// none. Once a client has sent it, every request for the call needs it.
+    /// </summary>
+    [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResumeToken { get; init; }
 }
 
 /// <summary>Source-generated JSON for the endpoint types, for trimmed and Native AOT hosts.</summary>
@@ -104,7 +141,7 @@ public sealed partial class WebRtcCallJsonContext : JsonSerializerContext;
 /// Turns HTTP signaling into WebRTC calls run by a <see cref="CallHost"/>: a new <c>pc_id</c>
 /// answers a new call, a known one renegotiates it (an ICE restart included), and candidates trickle
 /// in by id; a hang-up ends a call by id. The offer and candidate JSON matches pipecat's SmallWebRTC,
-/// so its clients work unchanged; <c>sections</c> is added for what they do not send, a shared screen. Map it into any web framework, passing the caller the web framework
+/// so its clients work unchanged; <c>sections</c> and <c>resume_token</c> are added for what they do not send, a shared screen. Map it into any web framework, passing the caller the web framework
 /// authenticated:
 /// <code>
 /// app.MapPost("/offer", (WebRtcOfferRequest r, HttpContext c) =>
@@ -124,8 +161,9 @@ public sealed partial class WebRtcCallJsonContext : JsonSerializerContext;
 /// <b>Identity.</b> WebRTC signaling carries no identity, so the application supplies the caller with each offer
 /// (<see cref="HandleOfferAsync(WebRtcOfferRequest, CallParty?, CancellationToken)"/>), typically the authenticated user of the request as <see cref="CallParty.UserId"/>.
 /// It becomes the call's <see cref="Call.From"/>. <see cref="Call.To"/> is null: a browser calls the
-/// application itself, not an addressable party. A <c>pc_id</c> is the only key to a running call, so an application
-/// that binds calls to users authorizes the signaling routes.
+/// application itself, not an addressable party. A <c>pc_id</c> is no secret: it is logged.
+/// Each call has a token besides (<see cref="WebRtcOfferResponse.ResumeToken"/>), which HPD's clients send with every request. For a client that
+/// knows no tokens the <c>pc_id</c> is the only key, so an application that serves such clients authorizes the signaling routes.
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> <see cref="DisposeAsync"/> stops the endpoint: offers still being answered are cancelled, every call
@@ -139,7 +177,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
     private readonly CallGroup group;
     private readonly WebRtcCallOptions options;
     private readonly ILogger logger;
-    private readonly ConcurrentDictionary<string, byte> admitted = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Ticket> admitted = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource stopping = new();
     private readonly object gate = new();
     private int pendingOffers;
@@ -163,6 +201,8 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
     /// <para>
     /// A new call's <see cref="Call.From"/> is <paramref name="caller"/> and its <see cref="Call.To"/> is null.
     /// A renegotiation keeps the running call and its identity. A restart (<see cref="WebRtcOfferRequest.RestartPc"/>)
+    /// with the call's token brings the call's client back: the running call, its handler and its identity stay, and its media moves to the
+    /// new connection (<see cref="WebRtcCall.ReturnAsync"/>); one that names another user than the call's is refused. A restart without a token
     /// ends the running call and admits a new one under the same id: it keeps the old call's caller unless
     /// <paramref name="caller"/> names one, which replaces it.
     /// </para>
@@ -266,6 +306,8 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             throw new CallException(CallFailure.UnknownCall, $"No call '{request.PcId}'.");
         }
 
+        Authorize(request.PcId, request.ResumeToken);
+
         // A candidate this side cannot use (another transport, a line that does not parse, an unresolved mDNS name) is
         // ignored by the connection and logged there (RFC 8839 section 5.1); the rest of the batch still applies.
         foreach (WebRtcCandidate candidate in request.Candidates)
@@ -293,6 +335,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             throw new CallException(CallFailure.UnknownCall, $"No call '{request.PcId}'.");
         }
 
+        Authorize(request.PcId, request.ResumeToken);
         WebRtcLog.HangUpReceived(logger, request.PcId);
         await host.EndAsync(request.PcId, CallEnd.RemoteHungUp).ConfigureAwait(false);
         admitted.TryRemove(request.PcId, out _);
@@ -344,12 +387,30 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             Sdp = request.Sdp,
             Sections = request.Sections ?? ReadOnlyDictionary<string, WebRtcSectionKind>.Empty
         };
+        string? pcId = null;
         if (request.PcId is { } id && TryGetCall(id, out WebRtcCall? existing))
         {
+            bool proven = Authorize(id, request.ResumeToken);
             if (request.RestartPc != true)
             {
+                if (existing.ConnectionIsOver)
+                {
+                    throw new CallException(CallFailure.ConnectionLost, "The connection of the call is over; come back with the offer of a new one (restart_pc).");
+                }
+
                 WebRtcCallDescription answer = await existing.RenegotiateAsync(offer, cancellationToken).ConfigureAwait(false);
                 WebRtcLog.OfferRenegotiated(logger, id);
+                return new WebRtcOfferResponse { Sdp = answer.Sdp, Sections = answer.Sections, PcId = id };
+            }
+
+            if (proven && existing.CanReturn && options.ReturnTimeout is not null)
+            {
+                if (caller?.UserId is { } user && existing.From?.UserId is { } owner && !string.Equals(user, owner, StringComparison.Ordinal))
+                {
+                    throw Denied(id);
+                }
+
+                WebRtcCallDescription answer = await existing.ReturnAsync(offer, cancellationToken).ConfigureAwait(false);
                 return new WebRtcOfferResponse { Sdp = answer.Sdp, Sections = answer.Sections, PcId = id };
             }
 
@@ -358,6 +419,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
 
             // The restarted call keeps its caller unless this request identifies one.
             caller ??= existing.From;
+            pcId = id;
             WebRtcLog.CallRestarted(logger, id);
             await host.EndAsync(id, CallEnd.RemoteHungUp).ConfigureAwait(false);
             admitted.TryRemove(id, out _);
@@ -367,7 +429,9 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             throw new CallException(CallFailure.UnknownCall, $"No call '{request.PcId}'.");
         }
 
-        string pcId = request.PcId ?? WebRtcCall.NewId();
+        // The id of a call that is gone is not taken from the client: nothing shows that it was this client's.
+        pcId ??= WebRtcCall.NewId();
+        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         WebRtcCall call = await group.AdmitAsync(
             pcId,
             WebRtcCall.RouteName,
@@ -381,7 +445,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             stopped = disposal is not null;
             if (!stopped)
             {
-                Track(pcId);
+                Track(pcId, token);
             }
         }
 
@@ -399,7 +463,7 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
             WebRtcLog.CallerIdentified(logger, pcId, caller);
         }
 
-        return new WebRtcOfferResponse { Sdp = call.LocalDescription.Sdp, Sections = call.LocalDescription.Sections, PcId = pcId };
+        return new WebRtcOfferResponse { Sdp = call.LocalDescription.Sdp, Sections = call.LocalDescription.Sections, PcId = pcId, ResumeToken = token };
     }
 
     private static CallException Stopped() =>
@@ -418,9 +482,54 @@ public sealed class WebRtcCallEndpoint : IAsyncDisposable
         return false;
     }
 
-    private void Track(string id)
+    // Whether the request proved that it comes from the call's client. One that shows a wrong token, or none though the client has shown
+    // its own, is refused (design V-S9 section 3.3). A client that knows no tokens is let through, as it always was.
+    private bool Authorize(string id, string? token)
     {
-        admitted[id] = 0;
+        if (!admitted.TryGetValue(id, out Ticket? ticket))
+        {
+            return false;
+        }
+
+        if (token is null)
+        {
+            return ticket.Shown ? throw Denied(id) : false;
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(ticket.Hash, Hash(token)))
+        {
+            throw Denied(id);
+        }
+
+        ticket.Shown = true;
+        return true;
+    }
+
+    private CallException Denied(string id)
+    {
+        WebRtcLog.ResumeDenied(logger, id);
+        return new CallException(CallFailure.ResumeDenied, "The request does not come from the client of this call.");
+    }
+
+    private static byte[] Hash(string token) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));
+
+    private sealed class Ticket(byte[] hash)
+    {
+        private bool shown;
+
+        public byte[] Hash { get; } = hash;
+
+        // Whether the client has sent its token: it knows it, so a request without one is not its.
+        public bool Shown
+        {
+            get => Volatile.Read(ref shown);
+            set => Volatile.Write(ref shown, value);
+        }
+    }
+
+    private void Track(string id, string token)
+    {
+        admitted[id] = new Ticket(Hash(token));
 
         // Forget ids whose calls have ended, so the set stays as small as the running calls.
         foreach (string known in admitted.Keys)

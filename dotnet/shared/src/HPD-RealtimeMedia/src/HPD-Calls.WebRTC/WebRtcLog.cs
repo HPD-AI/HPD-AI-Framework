@@ -81,6 +81,10 @@ internal static partial class WebRtcLog
 
     // Calls: 5050-5149.
 
+    [LoggerMessage(EventId = 5010, EventName = "WebRtcResumeDenied", Level = LogLevel.Warning,
+        Message = "WebRTC call {CallId}: a request without the token of the call's client was refused.")]
+    public static partial void ResumeDenied(ILogger logger, string callId);
+
     [LoggerMessage(EventId = 5050, EventName = "WebRtcCandidatesGathered", Level = LogLevel.Debug,
         Message = "WebRTC call {CallId}: gathered {HostCount} host, {ServerReflexiveCount} server-reflexive, and {RelayCount} relay candidates in {ElapsedMilliseconds:F0} ms.")]
     public static partial void CandidatesGathered(ILogger logger, string callId, int hostCount, int serverReflexiveCount, int relayCount, double elapsedMilliseconds);
@@ -140,6 +144,22 @@ internal static partial class WebRtcLog
     [LoggerMessage(EventId = 5063, EventName = "WebRtcAnswerApplied", Level = LogLevel.Debug,
         Message = "WebRTC call {CallId}: negotiated audio (receiving {CanReceive}, sending {CanSend}); connecting.")]
     public static partial void Negotiated(ILogger logger, string callId, bool canReceive, bool canSend);
+
+    [LoggerMessage(EventId = 5068, EventName = "WebRtcWaitingForReturn", Level = LogLevel.Information,
+        Message = "WebRTC call {CallId}: the connection to the peer is over; the call waits {Seconds:F0} s for it to return.")]
+    public static partial void WaitingForReturn(ILogger logger, string callId, double seconds);
+
+    [LoggerMessage(EventId = 5069, EventName = "WebRtcCallReturning", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: the peer returns with a new connection.")]
+    public static partial void CallReturning(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5070, EventName = "WebRtcCallReturned", Level = LogLevel.Information,
+        Message = "WebRTC call {CallId}: the peer returned; the call goes on over the new connection.")]
+    public static partial void CallReturned(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5071, EventName = "WebRtcReturnFailed", Level = LogLevel.Information,
+        Message = "WebRTC call {CallId}: the new connection of the returning peer failed; the call stays as it was.")]
+    public static partial void ReturnFailed(ILogger logger, string callId, Exception exception);
 
     [LoggerMessage(EventId = 5067, EventName = "WebRtcScreenSoundFailed", Level = LogLevel.Warning,
         Message = "WebRTC call {CallId}: the screen's sound could not start; the call goes on without it.")]

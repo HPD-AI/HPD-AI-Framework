@@ -368,44 +368,56 @@ export function bridgePaths(tools) {
 
   // Row 14, in a bridge: the first page's call goes through the relay, whose network is cut.
   async function outage() {
-    for (const said of [true, false]) {
-      const label = `media only, ${said ? 'with' : 'without'} the online event`;
+    for (const [seconds, said] of [[25, true], [45, false]]) {
+      const label = `${seconds} s, media only, ${said ? 'with' : 'without'} the online event`;
       try {
-        await outageCase(said, label);
+        await outageCase(seconds, said, label);
       } catch (error) {
         bar(`${label}: ran`, 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
       }
     }
   }
 
-  async function outageCase(said, label) {
+  async function outageCase(seconds, said, label) {
     await network();
     await post('/net/cut?media=false&signaling=false');
     const { a, b, close } = await pair({ endpoint: '/shaped/video/sharp/offer' }, { endpoint: '/video/sharp/offer' });
     try {
-      await sleep(8000);
       const bytes = async () => {
         const report = await a.report(), other = await b.report();
         return { at: Date.now(), up: video(report, 'outbound-rtp').bytesSent ?? 0, down: video(report, 'inbound-rtp').bytesReceived ?? 0,
           across: video(other, 'inbound-rtp').bytesReceived ?? 0 };
       };
       const rate = (x, y, way) => round((y[way] - x[way]) * 8 / (y.at - x.at), 0);
+      // How a connection begins, second by second: what a page that comes back with a new one is compared with.
+      const begun = [];
+      const began = Date.now();
+      for (let last = await bytes(); Date.now() - began < 7500;) {
+        await sleep(1000);
+        const next = await bytes();
+        begun.push(rate(last, next, 'up'));
+        last = next;
+      }
       const first = await bytes();
       await sleep(5000);
       const second = await bytes();
       const baseline = { upKbps: rate(first, second, 'up'), downKbps: rate(first, second, 'down'), acrossKbps: rate(first, second, 'across') };
 
       await post('/net/cut?media=true&signaling=false');
+      const cutAt = Date.now();
       if (said) await a.run('network', false);
       await sleep(5000);
       const dark = await bytes();
-      await sleep(20000);
+      await sleep((seconds - 5) * 1000);
       await a.collect();
       await b.collect();
       const stillDark = await bytes();
-      // The other page goes on getting the last picture once a second.
-      bar(`${label}: nothing reaches the page while it is cut`, '0 bytes of pictures from 5 s on', { down: stillDark.down - dark.down, toTheOther: stillDark.across - dark.across },
-        stillDark.down === dark.down);
+      // A page that already tries with a new connection counts from nothing again.
+      const arrivedInTheDark = stillDark.down >= dark.down ? stillDark.down - dark.down : stillDark.down;
+      const goneAt = await b.trackedAt(0, cutAt);
+      bar(`${label}: the other person does not go on looking at a frozen picture`, 'gone within 10 s', { ms: goneAt === null ? null : goneAt - cutAt }, goneAt !== null && goneAt - cutAt <= 10000);
+      bar(`${label}: nothing reaches the page while it is cut`, '0 bytes of pictures from 5 s on', { down: arrivedInTheDark, toTheOther: stillDark.across - dark.across },
+        arrivedInTheDark === 0);
       await post('/net/cut?media=false&signaling=false');
       const mendedAt = Date.now();
       if (said) await a.run('network', true);
@@ -427,10 +439,14 @@ export function bridgePaths(tools) {
         { backMs, each, sameCall, page: life.state, bridgeStopped: now.completed }, backMs !== null && backMs <= limit && sameCall);
       let previous = await bytes();
       const best = { up: 0, down: 0, across: 0 }, atMs = { up: null, down: null, across: null };
-      for (const from = Date.now(); backMs !== null && Date.now() - from < 10000 && Object.values(atMs).includes(null);) {
+      const since = [];
+      // Looked at for 20 s, so that a miss says whether the bitrate is late or stays away; what begins in the first 10 s counts.
+      for (const from = Date.now(); backMs !== null && Date.now() - from < 20000;) {
+        const counts = Date.now() - from < 10000;
         await sleep(1000);
         const next = await bytes();
-        for (const way of ['up', 'down', 'across']) {
+        since.push(rate(previous, next, 'up'));
+        for (const way of counts ? ['up', 'down', 'across'] : []) {
           const kbps = rate(previous, next, way);
           best[way] = Math.max(best[way], kbps);
           if (atMs[way] === null && kbps >= 0.9 * baseline[`${way}Kbps`]) atMs[way] = next.at - from;
@@ -439,9 +455,40 @@ export function bridgePaths(tools) {
       }
       bar(`${label}: the camera is at its bitrate again, through the bridge`, '90 % of what it was, within 10 s more', { baseline, best, afterMs: atMs },
         Object.values(atMs).every(v => v !== null));
+      note(`${label}: kbit/s from the page, each second`, { begun, since });
     } finally {
       await post('/net/cut?media=false&signaling=false');
       await close();
+    }
+  }
+
+  // A page that is away for 45 s from a bridge with a phone.
+  async function phoneOutage() {
+    await network();
+    await post('/net/cut?media=false&signaling=false');
+    const a = await side({ phone: true, endpoint: '/shaped/video/sharp/offer' });
+    try {
+      await timeUntil(async () => (await status()).bridged, 20000, 200);
+      await sleep(5000);
+      await post('/net/cut?media=true&signaling=true');
+      await sleep(45000);
+      const away = await status();
+      bar('the phone is not hung up while the page is away', 'its call connected, the bridge running', { phone: away.second?.state, bridgeStopped: away.completed },
+        away.second?.state === 'Connected' && away.completed === false);
+      await post('/net/cut?media=false&signaling=false');
+      const mendedAt = Date.now();
+      await a.run('network', true);
+      const atPhone = await timeUntil(async () => (await status()).phoneHeard.some(h => h[0] > mendedAt + 200 && h[1] >= 15 && h[2] > 1000), 20000, 150);
+      const atPage = await timeUntil(async () => (await a.heard('remote', mendedAt + 200)).some(h => h[toneAt(PHONE)] > 300), 20000, 150);
+      const ms = atPhone.ms === null || atPage.ms === null ? null : Date.now() - mendedAt;
+      bar('the same call goes on with the phone, the voice both ways', 'within 5 s of the mend', { ms, page: (await a.run('life')).state }, ms !== null && ms <= 5000);
+      await sleep(4000);
+      const now = await status(), heard = now.phoneHeard.filter(h => h[0] > Date.now() - 3000);
+      bar('the phone hears the page as before', '440 Hz at >= 15 dB', { medianSnrDb: round(median(heard.map(h => h[1])), 1), windows: heard.length },
+        heard.length >= 5 && median(heard.map(h => h[1])) >= 15);
+    } finally {
+      await post('/net/cut?media=false&signaling=false');
+      await a.close();
     }
   }
 
@@ -451,6 +498,7 @@ export function bridgePaths(tools) {
     ['b8', 'bridge: the viewer asks for less, pauses, returns', wishes],
     ['b9', 'bridge: a camera off and on', offAndOn],
     ['b10', 'bridge: a message to one side', message],
-    ['14b', '25 s without a network, in a bridge', outage],
+    ['16b', '45 s without a network, in a bridge with a phone', phoneOutage],
+    ['14b', '25 and 45 s without a network, in a bridge', outage],
   ];
 }

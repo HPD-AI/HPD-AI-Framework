@@ -55,7 +55,7 @@ public sealed class ApplicationDetectionTests
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(static assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location))
+            .Select(static assembly => SharedReference.To(assembly.Location))
             .ToImmutableArray<MetadataReference>();
         var compilation = CSharpCompilation.Create(
             "ApplicationDetection",

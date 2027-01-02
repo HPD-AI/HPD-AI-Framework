@@ -202,7 +202,8 @@ class FakeTransceiver {
         this.setting = true;
         try {
           if (this.hold) await new Promise(resolve => this.held.push(resolve));
-          this.parameters = { encodings: structuredClone(parameters.encodings) };
+          const { transactionId: _, ...rest } = structuredClone(parameters);
+          this.parameters = rest;
           this.applied.push(structuredClone(parameters.encodings[0]));
         } finally {
           this.setting = false;
@@ -279,6 +280,8 @@ export class FakePeerConnection extends EventTarget {
   getTransceivers() { return [...this.transceivers]; }
 
   addTransceiver(trackOrKind, init) {
+    // As Safari, which reports an encoding's ssrc and refuses it here.
+    if (init?.sendEncodings?.some(encoding => 'ssrc' in encoding)) throw Object.assign(new Error('unsupported parameter'), { name: 'OperationError' });
     const transceiver = new FakeTransceiver(trackOrKind, init);
     this.transceivers.push(transceiver);
     return transceiver;

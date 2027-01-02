@@ -27,21 +27,21 @@ internal static class WebRtcRoutes
             .WithSummary("Answers a new call, or renegotiates the call named by pc_id.")
             .Accepts<WebRtcOfferRequest>("application/json")
             .Produces<WebRtcOfferResponse>(StatusCodes.Status200OK, "application/json")
-            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status500InternalServerError);
+            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status500InternalServerError);
 
         group.MapPatch("", (HttpContext context, CancellationToken _) => SendCandidatesAsync(context, frontEnd.Endpoint))
             .WithOperationId("SendCandidates")
             .WithSummary("Adds trickled ICE candidates to the call named by pc_id.")
             .Accepts<WebRtcCandidateRequest>("application/json")
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
+            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound);
 
         group.MapDelete("", (HttpContext context, CancellationToken _) => HangUpAsync(context, frontEnd.Endpoint))
             .WithOperationId("HangUp")
             .WithSummary("Ends the call named by pc_id.")
             .Accepts<WebRtcHangUpRequest>("application/json")
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
+            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound);
 
         return group;
     }

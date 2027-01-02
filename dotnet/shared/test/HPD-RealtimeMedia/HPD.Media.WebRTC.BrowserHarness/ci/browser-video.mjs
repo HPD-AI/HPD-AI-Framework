@@ -961,7 +961,7 @@ async function permissionTaken() {
     await call.run('devices', 'change');
     await call.during(1500);
     const life = await call.run('life');
-    const denied = life.marks.filter(([, what]) => what === 'error media_denied').length;
+    const denied = life.marks.filter(([, what]) => what.startsWith('error media_denied ')).length;
     const asked = life.opened.slice(before).filter(([, kind]) => kind === 'video').length;
     bar('the camera\'s permission is taken away', 'one media_denied, getUserMedia is not called again', { denied, asked, marks: life.marks.map(m => m[1]) }, denied === 1 && asked === 0);
     const at = Date.now();
@@ -1020,7 +1020,7 @@ async function hiddenPage() {
   }
 }
 
-/** One cut of rows 14 and 15; the bars carry its name, and a failure in it does not take the others with it. */
+/** One cut of rows 14 to 16; the bars carry its name, and a failure in it does not take the others with it. */
 async function outageCase(seconds, signaling, said) {
   const label = `${signaling ? 'media and signaling' : 'media only'}, ${said ? 'with' : 'without'} the online event`;
   try {
@@ -1034,7 +1034,7 @@ async function outageCase(seconds, signaling, said) {
 const cut = (media, signaling) => post(`/net/cut?media=${media}&signaling=${signaling}`);
 
 /**
- * Rows 14 and 15: a call through the relay, whose network is cut for `seconds`, its media and with `signaling` its signaling
+ * Rows 14 to 16: a call through the relay, whose network is cut for `seconds`, its media and with `signaling` its signaling
  * too; with `said` the page hears the browser's offline and online events. Then what arrives again, and when, and on which call.
  */
 async function outage(seconds, signaling, said, label) {
@@ -1060,6 +1060,12 @@ async function outage(seconds, signaling, said, label) {
       last = now;
     }
     const second = await bytes();
+    // What the page's camera is sent as, and what holds it back.
+    const sent = async () => {
+      const o = outbound(await call.report(), 'video');
+      return { width: o.frameWidth, height: o.frameHeight, fps: o.framesPerSecond, targetKbps: round((o.targetBitrate ?? 0) / 1000, 0), limitedBy: o.qualityLimitationReason, resolutionChanges: o.qualityLimitationResolutionChanges, active: o.active };
+    };
+    const sentBefore = await sent();
     const baseline = { upKbps: rate(first, second, 'up'), downKbps: rate(first, second, 'down') };
     // The harness's call under this page's id.
     const statusOf = async (camera, windows) => (await fetch(`${base}/video/status?id=${call.pcId}&camera=${camera}&windows=${windows}`)).json().catch(() => null);
@@ -1075,13 +1081,14 @@ async function outage(seconds, signaling, said, label) {
     const limit = said ? 5000 : 10000;
     // What each of the four has received since the mend: the first picture and the first window with its tone, at each end.
     const arrived = { [`${Name} to HPD picture`]: null, [`${Name} to HPD voice`]: null, [`HPD to ${Name} picture`]: null, [`HPD to ${Name} voice`]: null };
-    // A call that starts over keeps its id: the harness's new probe has a time of its own, and is read from its beginning.
+    // A call that starts over has an id of its own, and the harness a new probe for it, which is read from its beginning.
     let shownFrom = { video: 0, windows: 0 }, server = { camera: 0, windows: 0 }, born = firstBorn;
     for (; Date.now() - mendedAt < 30000 && Object.values(arrived).includes(null); await sleep(150)) {
       const shown = await call.run('status', shownFrom.video, 0, shownFrom.windows);
       shownFrom = { video: shownFrom.video + shown.pictures.video.length, windows: shownFrom.windows + shown.windows.length };
       arrived[`HPD to ${Name} picture`] ??= shown.pictures.video.find(p => p[0] > mendedAt)?.[0] ?? null;
       arrived[`HPD to ${Name} voice`] ??= shown.windows.find(w => w[0] > mendedAt + 200 && w[2] > 1000)?.[0] ?? null;
+      call.pcId = (await call.run('life')).pcId;
       const status = await statusOf(server.camera, server.windows);
       if (!status?.camera) continue;
       if (status.born !== born) {
@@ -1103,7 +1110,7 @@ async function outage(seconds, signaling, said, label) {
     const sameCall = last.born === firstBorn;
     const measured = { backMs, each, sameCall, restartedEvents: restarted, page: life.state, callAtHpd: last.state, failureAtHpd: last.failure };
     const times = `within ${limit / 1000} s of the mend`;
-    if (seconds < 30) {
+    if (seconds < 60) {
       bar(`${label}: the same call goes on, media both ways`, times, measured, backMs !== null && backMs <= limit && sameCall && restarted === 0);
       // Looked for from when the media is back, each second.
       let previous = await bytes(), best = { upKbps: 0, downKbps: 0 }, atMs = { up: null, down: null };
@@ -1122,6 +1129,7 @@ async function outage(seconds, signaling, said, label) {
       bar(`${label}: the camera is at its bitrate again, both ways`, '90 % of what it was, within 10 s more', { baseline, best, afterMs: atMs },
         atMs.up !== null && atMs.down !== null);
       note(`${label}: kbit/s up and down, each second`, { before, after });
+      note(`${label}: the camera as sent`, { before: sentBefore, after: await sent() });
     } else {
       bar(`${label}: a new call, media both ways, and the page is told`, times, measured, backMs !== null && backMs <= limit && !sameCall && restarted === 1);
     }
@@ -1333,9 +1341,15 @@ const all = [
   ['14', '25 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(25, signaling, said);
   }],
-  ['15', '60 s without a network', async () => {
-    for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(60, signaling, said);
+  // Past the 30 s a connection lives without an answer: the call waits for its page (V-S9 design 3.1), for 60 s.
+  ['16', '45 s without a network', async () => {
+    for (const said of [true, false]) await outageCase(45, true, said);
   }],
+  ['15', '75 s without a network', async () => {
+    for (const said of [true, false]) await outageCase(75, true, said);
+  }],
+  // Past the two minutes for which the page tries by itself: the browser's online event starts it anew.
+  ['17', '3 minutes without a network', () => outageCase(180, true, true)],
   ...bridgePaths({ Name, WIDTH, HEIGHT, network, open, base: () => base, browser: () => browser })];
 
 const started = Date.now();

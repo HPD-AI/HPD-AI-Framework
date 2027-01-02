@@ -11,12 +11,88 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Calls.WebRTC;
 
 /// <summary>
+/// What a call with video tells its peer over the control channel: what it wants of each picture it receives, and whether each picture
+/// it sends is over. It belongs to the call. Each connection's <see cref="VideoControlChannel"/> says all of it as it opens, and
+/// then each change.
+/// </summary>
+internal sealed class VideoControlState
+{
+    private readonly Lock gate = new();
+    private readonly VideoReceiveWanted?[] wanted = new VideoReceiveWanted?[2];
+
+    // Of each picture this side sends: the number of its last change, 0 before the first, and whether it is over.
+    private readonly (long Number, bool Ended)[] pictures = new (long, bool)[2];
+    private VideoControlChannel[] channels = [];
+
+    /// <summary>Takes what this side wants of a video now, to be told the peer. It does not block.</summary>
+    public void Want(RtpVideoRole role, VideoReceiveWanted value)
+    {
+        lock (gate)
+        {
+            wanted[(int)role] = value;
+        }
+
+        foreach (VideoControlChannel channel in Volatile.Read(ref channels))
+        {
+            channel.WantChanged(role);
+        }
+    }
+
+    /// <summary>Takes that a picture this side sends ended, or began anew, to be told the peer. It does not block.</summary>
+    public void PictureEnded(RtpVideoRole role, bool ended)
+    {
+        lock (gate)
+        {
+            pictures[(int)role] = (pictures[(int)role].Number + 1, ended);
+        }
+
+        foreach (VideoControlChannel channel in Volatile.Read(ref channels))
+        {
+            channel.PictureChanged(role);
+        }
+    }
+
+    public VideoReceiveWanted? Wanted(int role)
+    {
+        lock (gate)
+        {
+            return wanted[role];
+        }
+    }
+
+    public (long Number, bool Ended) Picture(int role)
+    {
+        lock (gate)
+        {
+            return pictures[role];
+        }
+    }
+
+    /// <summary>Tells a channel of every change from now on.</summary>
+    public void Add(VideoControlChannel channel)
+    {
+        lock (gate)
+        {
+            Volatile.Write(ref channels, [.. channels, channel]);
+        }
+    }
+
+    public void Remove(VideoControlChannel channel)
+    {
+        lock (gate)
+        {
+            Volatile.Write(ref channels, [.. channels.Where(other => !ReferenceEquals(other, channel))]);
+        }
+    }
+}
+
+/// <summary>
 /// The control channel of a call with video (design V-S6 section 7.1): the data channel <c>hpd</c>, negotiated with stream
 /// id 100, which both sides open. One message goes in both directions, what the sender of a picture is asked for: by
-/// this side from <see cref="Want"/>, and by the peer to <c>apply</c>. Another goes from this side only, that a picture it
-/// sends has ended or begun anew (<see cref="PictureEnded"/>); it is numbered, so that an older one that comes late changes
+/// this side from <see cref="VideoControlState.Want"/>, and by the peer to <c>apply</c>. Another goes from this side only, that a picture it
+/// sends has ended or begun anew (<see cref="VideoControlState.PictureEnded"/>); it is numbered, so that an older one that comes late changes
 /// nothing. Each message is the whole of what it says of its source, so only the newest is sent. A peer without the channel is
-/// asked nothing, asks nothing and is told nothing.
+/// asked nothing, asks nothing and is told nothing. Each connection of a call has one of its own.
 /// </summary>
 internal sealed class VideoControlChannel
 {
@@ -43,12 +119,9 @@ internal sealed class VideoControlChannel
     private readonly ILogger logger;
     private readonly string callId;
 
+    private readonly VideoControlState state;
     private readonly Lock gate = new();
-    private readonly VideoReceiveWanted?[] wanted = new VideoReceiveWanted?[2];
     private readonly bool[] unsent = new bool[2];
-
-    // Of each picture this side sends: the number of its last change, 0 before the first, and whether it is over.
-    private readonly (long Number, bool Ended)[] pictures = new (long, bool)[2];
     private readonly bool[] pictureUnsent = new bool[2];
     private readonly Channel<bool> changed = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
@@ -58,33 +131,26 @@ internal sealed class VideoControlChannel
     private int arrivalCount;
     private bool ignoredLogged;
 
-    public VideoControlChannel(Action<RtpVideoRole, VideoReceiveRequest> apply, TimeProvider time, ILogger logger, string callId)
+    public VideoControlChannel(VideoControlState state, Action<RtpVideoRole, VideoReceiveRequest> apply, TimeProvider time, ILogger logger, string callId)
     {
+        this.state = state;
         this.apply = apply;
         this.time = time;
         this.logger = logger;
         this.callId = callId;
     }
 
-    /// <summary>Takes what this side wants of a video now, to be told the peer. It does not block.</summary>
-    public void Want(RtpVideoRole role, VideoReceiveWanted value)
+    /// <summary>What this side wants of a video changed (<see cref="VideoControlState"/>).</summary>
+    public void WantChanged(RtpVideoRole role) => Changed(unsent, role);
+
+    /// <summary>A picture this side sends ended or began anew.</summary>
+    public void PictureChanged(RtpVideoRole role) => Changed(pictureUnsent, role);
+
+    private void Changed(bool[] flags, RtpVideoRole role)
     {
         lock (gate)
         {
-            wanted[(int)role] = value;
-            unsent[(int)role] = true;
-        }
-
-        changed.Writer.TryWrite(true);
-    }
-
-    /// <summary>Takes that a picture this side sends ended, or began anew, to be told the peer. It does not block.</summary>
-    public void PictureEnded(RtpVideoRole role, bool ended)
-    {
-        lock (gate)
-        {
-            pictures[(int)role] = (pictures[(int)role].Number + 1, ended);
-            pictureUnsent[(int)role] = true;
+            flags[(int)role] = true;
         }
 
         changed.Writer.TryWrite(true);
@@ -96,6 +162,7 @@ internal sealed class VideoControlChannel
     /// </summary>
     public async Task RunAsync(WebRtcPeerConnection connection, CancellationToken cancellationToken)
     {
+        state.Add(this);
         try
         {
             DataChannel channel = await connection.OpenDataChannelAsync(
@@ -125,6 +192,10 @@ internal sealed class VideoControlChannel
         catch (Exception ex) when (ex is SctpAssociationException or ObjectDisposedException)
         {
             // The association ended, or could not be set up: the call goes on without the channel.
+        }
+        finally
+        {
+            state.Remove(this);
         }
     }
 
@@ -176,17 +247,17 @@ internal sealed class VideoControlChannel
             // First of all, what is wanted as the channel opens, whatever was signalled before.
             lock (gate)
             {
-                for (int i = 0; i < wanted.Length; i++)
+                for (int i = 0; i < Sources.Length; i++)
                 {
-                    unsent[i] = wanted[i] is not null;
-                    pictureUnsent[i] = pictures[i].Number != 0;
+                    unsent[i] = state.Wanted(i) is not null;
+                    pictureUnsent[i] = state.Picture(i).Number != 0;
                 }
             }
 
             while (true)
             {
                 int sent = 0;
-                for (int i = 0; i < pictures.Length; i++)
+                for (int i = 0; i < Sources.Length; i++)
                 {
                     (long Number, bool Ended) picture;
                     lock (gate)
@@ -197,7 +268,7 @@ internal sealed class VideoControlChannel
                         }
 
                         pictureUnsent[i] = false;
-                        picture = pictures[i];
+                        picture = state.Picture(i);
                     }
 
                     buffer.ResetWrittenCount();
@@ -206,7 +277,7 @@ internal sealed class VideoControlChannel
                     sent++;
                 }
 
-                for (int i = 0; i < wanted.Length; i++)
+                for (int i = 0; i < Sources.Length; i++)
                 {
                     VideoReceiveWanted value;
                     lock (gate)
@@ -217,7 +288,7 @@ internal sealed class VideoControlChannel
                         }
 
                         unsent[i] = false;
-                        value = wanted[i]!.Value;
+                        value = state.Wanted(i)!.Value;
                     }
 
                     buffer.ResetWrittenCount();
