@@ -6,8 +6,9 @@ using System.Runtime.Versioning;
 /// Lets our AppContainers see that a folder is there, and nothing in it, as long as one of them needs it: programs, Node.js first of all, ask of
 /// each folder above the one they work in whether it is a link.
 /// <para>
-/// It names the capability that all of ours have, and not the one AppContainer: Windows keeps programs of low integrity, as browsers start them,
-/// out of whatever names a single AppContainer, and these are the folders of the user. So the folder has one entry for all, which goes with the last.
+/// It names the capability that all of this account have, and not the one AppContainer: Windows keeps programs of low integrity, as browsers start them,
+/// out of whatever names a single AppContainer, and these are the folders of the user. So the folder has one entry for
+/// all of an account, which goes with the last.
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -32,8 +33,8 @@ internal sealed class WindowsFolderSight : IDisposable
         string journal = WindowsWorkspaceGrant.JournalOf(folder);
         using var gate = WindowsWorkspaceGrant.OpenGate(journal);
         // One that an ended process left behind is used on, and goes with this use.
-        if (!WindowsObjectAccess.HasExactly(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes))
-            WindowsObjectAccess.Add(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+        if (!WindowsObjectAccess.HasExactly(folder, WindowsSandboxCapability.OfThisUser, WindowsAccess.SeeAttributes))
+            WindowsObjectAccess.Add(folder, WindowsSandboxCapability.OfThisUser, WindowsAccess.SeeAttributes);
         // Held open while it is in use, so one that can be opened belongs to a process that has ended.
         var use = new FileStream(Path.Combine(journal, $"{Guid.NewGuid():N}.see"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         return new WindowsFolderSight(folder, journal, use);
@@ -53,6 +54,6 @@ internal sealed class WindowsFolderSight : IDisposable
         }
 
         if (!inUse && Directory.Exists(_folder))
-            WindowsObjectAccess.Remove(_folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            WindowsObjectAccess.Remove(_folder, WindowsSandboxCapability.OfThisUser, WindowsAccess.SeeAttributes);
     }
 }

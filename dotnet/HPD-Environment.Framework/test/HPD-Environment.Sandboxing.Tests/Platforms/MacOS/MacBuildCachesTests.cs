@@ -36,7 +36,11 @@ public sealed class MacBuildCachesTests : IDisposable
         var variables = Variables();
 
         Assert.Equal(nuget, variables["NUGET_FALLBACK_PACKAGES"]);
-        Assert.Contains($"-Dmaven.repo.local.tail={maven}", variables["MAVEN_ARGS"]);
+        // Maven takes its arguments apart at spaces, and a temporary folder can have one.
+        if (Own.Any(char.IsWhiteSpace))
+            Assert.False(variables.ContainsKey("MAVEN_ARGS"));
+        else
+            Assert.Contains($"-Dmaven.repo.local.tail={maven}", variables["MAVEN_ARGS"]);
         Assert.Equal(Path.GetDirectoryName(gradle), variables["GRADLE_RO_DEP_CACHE"]);
         Assert.Equal("a=b", File.ReadAllText(Path.Combine(variables["GRADLE_USER_HOME"], "gradle.properties")));
 

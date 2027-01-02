@@ -239,12 +239,6 @@ internal static class Choices
         return [.. new[] { Property.Value, Property.Name }.Select(p => read.TryGetValue(p, out var v) ? v.ValueOr("").Trim() : "").Where(s => s.Length > 0)];
     }
 
-    private static async Task<bool> UntilAsync(Func<Task<bool>> done, Deadline deadline, CancellationToken ct)
-    {
-        for (var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(ChoiceRules.AppearMs); ; await Task.Delay(50, ct).ConfigureAwait(false))
-        {
-            if (await done().ConfigureAwait(false)) return true;
-            if (DateTime.UtcNow > until || deadline.Expired) return false;
-        }
-    }
+    private static Task<bool> UntilAsync(Func<Task<bool>> done, Deadline deadline, CancellationToken ct) =>
+        Readback.UntilAsync(done, TimeSpan.FromMilliseconds(ChoiceRules.AppearMs), deadline, ct);
 }

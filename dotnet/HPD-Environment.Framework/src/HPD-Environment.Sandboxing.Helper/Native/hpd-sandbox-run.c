@@ -3,7 +3,8 @@
  * becomes the sandbox the helper answers with. The rest of its standard input is the command's.
  *
  * Usage: hpd-sandbox-run SOCKET
- *        hpd-sandbox-run --map-users BUBBLEWRAP [ARGUMENT]..., which becomes bubblewrap with all the users there are here
+ *        hpd-sandbox-run --map-users USER:GROUP BUBBLEWRAP [ARGUMENT]..., which becomes bubblewrap with all the users there are here, and
+ *        what the sandbox's root makes belongs to USER and GROUP; 0:0 for root itself
  *
  * A request is its length, four bytes with the lowest first, and that many bytes. The answer is a list of texts, each ended by a zero byte:
  *   "run", a number, that many arguments, a number, and that many times "NAME=value", or "NAME" for a variable to take away;
@@ -14,13 +15,17 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
+#include <linux/capability.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -123,19 +128,49 @@ static void read_answer(int helper) {
  * project of a developer. bubblewrap can only map its own user, so it waits until the maps are written from here, by a process that is in
  * no sandbox and gone before the command starts. bubblewrap's own process outside the sandbox has to stay out of its users as well: a
  * command could otherwise look through that process at what is hidden from it.
+ *
+ * Root and the owner of the project change places: who is root in the sandbox is the owner outside, so what a command makes belongs to the
+ * owner, and the owner's files look as if they were root's. bubblewrap runs as the one it is started as, hence as the owner, and so does
+ * the process that writes the maps, because only the one who makes a user namespace may.
  */
-static void write_map(const char *child, const char *name) {
-    char path[64], text[4096], line[128];
+struct owner { unsigned long user, group; };
+
+static size_t add_range(char *text, size_t length, unsigned long inside, unsigned long outside, unsigned long count) {
+    return count == 0 ? length : length + (size_t)sprintf(text + length, "%lu %lu %lu\n", inside, outside, count);
+}
+
+/* The users that are here, each as itself, but 0 and the owner as each other. Returns whether the owner is one of them. */
+static int read_map(const char *name, unsigned long owner, char text[4096]) {
+    char path[64], line[128];
     snprintf(path, sizeof path, "/proc/self/%s", name);
     FILE *own = fopen(path, "re");
     if (own == NULL)
         fail(path);
     size_t length = 0;
-    unsigned long inside, outside, count;
-    while (fgets(line, sizeof line, own) != NULL && sscanf(line, "%lu %lu %lu", &inside, &outside, &count) == 3 && length < sizeof text - 64)
-        length += (size_t)sprintf(text + length, "%lu %lu %lu\n", inside, inside, count);
+    int found = 0;
+    unsigned long first, outside, count;
+    while (fgets(line, sizeof line, own) != NULL && sscanf(line, "%lu %lu %lu", &first, &outside, &count) == 3 && length < 4096 - 256) {
+        unsigned long end = first + count;
+        if (first == 0 && owner != 0) {
+            length = add_range(text, length, 0, owner, 1);
+            first = 1;
+        }
+        if (owner != 0 && owner >= first && owner < end) {
+            length = add_range(text, length, first, first, owner - first);
+            length = add_range(text, length, owner, 0, 1);
+            first = owner + 1;
+            found = 1;
+        }
+        length = add_range(text, length, first, first, end - first);
+    }
     fclose(own);
+    return owner == 0 || found;
+}
 
+static void write_map(const char *child, const char *name, unsigned long owner) {
+    char path[64], text[4096] = "";
+    read_map(name, owner, text);
+    size_t length = strlen(text);
     snprintf(path, sizeof path, "/proc/%s/%s", child, name);
     int map = open(path, O_WRONLY | O_CLOEXEC);
     if (map < 0 || write(map, text, length) != (ssize_t)length)
@@ -143,7 +178,24 @@ static void write_map(const char *child, const char *name) {
     close(map);
 }
 
-static void map_users(int information, int go) {
+/* Becomes the owner. With these rights it can still write the maps; without them it is nobody special. */
+static void become(struct owner owner, unsigned int rights) {
+    if (owner.user == 0 && owner.group == 0)
+        return;
+    if ((rights != 0 && prctl(PR_SET_KEEPCAPS, 1, 0, 0, 0) != 0) || setgroups(0, NULL) != 0 ||
+        setresgid((gid_t)owner.group, (gid_t)owner.group, (gid_t)owner.group) != 0 ||
+        setresuid((uid_t)owner.user, (uid_t)owner.user, (uid_t)owner.user) != 0)
+        fail("the owner of the project");
+    if (rights != 0 && owner.user != 0) {
+        struct __user_cap_header_struct head = { .version = _LINUX_CAPABILITY_VERSION_3 };
+        struct __user_cap_data_struct data[2] = { { .effective = rights, .permitted = rights } };
+        if (syscall(SYS_capset, &head, data) != 0)
+            fail("the owner of the project");
+    }
+}
+
+static void map_users(int information, int go, struct owner owner) {
+    become(owner, 1u << CAP_SETUID | 1u << CAP_SETGID | 1u << CAP_SETFCAP);
     char text[1024];
     size_t length = 0;
     for (;;) {
@@ -160,15 +212,15 @@ static void map_users(int information, int go) {
         child += strlen("\"child-pid\":");
         child += strspn(child, " ");
         child[strspn(child, "0123456789")] = 0;
-        write_map(child, "gid_map");
-        write_map(child, "uid_map");
+        write_map(child, "gid_map", owner.group);
+        write_map(child, "uid_map", owner.user);
         write_all(go, "1", 1);
         _exit(0);
     }
 }
 
 /* Returns the arguments bubblewrap needs for it. */
-static char **start_mapping(void) {
+static char **start_mapping(struct owner owner) {
     int information[2], go[2];
     if (pipe(information) != 0 || pipe(go) != 0)
         fail("pipe");
@@ -182,7 +234,7 @@ static char **start_mapping(void) {
             _exit(mapper < 0 ? FAILED : 0);
         close(information[1]);
         close(go[0]);
-        map_users(information[0], go[1]);
+        map_users(information[0], go[1], owner);
     }
     int status;
     if (waitpid(between, &status, 0) != between || status != 0)
@@ -248,19 +300,27 @@ static int carry(const char *path) {
     return 0;
 }
 
-static int become_with_users(char *command[], int count) {
+static int become_with_users(const char *whose, char *command[], int count) {
     char **program = command;
     /* The helper, which starts this one for itself as well, lets its children go unnoticed, and that is inherited. */
     signal(SIGCHLD, SIG_DFL);
     if (geteuid() == 0) {
+        struct owner owner;
+        char text[4096];
+        if (sscanf(whose, "%lu:%lu", &owner.user, &owner.group) != 2)
+            stop(whose, "it is no owner");
+        /* One that this container does not know cannot be had. */
+        if (!read_map("uid_map", owner.user, text) || !read_map("gid_map", owner.group, text))
+            owner.user = owner.group = 0;
         program = room(NULL, ((size_t)count + 8) * sizeof *program);
         int length = 0;
         program[length++] = command[0];
-        for (char **extra = start_mapping(); *extra != NULL; extra++)
+        for (char **extra = start_mapping(owner); *extra != NULL; extra++)
             program[length++] = *extra;
         for (int i = 1; i < count; i++)
             program[length++] = command[i];
         program[length] = NULL;
+        become(owner, 0);
     }
     execv(program[0], program);
     fail(program[0]);
@@ -268,8 +328,8 @@ static int become_with_users(char *command[], int count) {
 }
 
 int main(int argc, char *argv[]) {
-    if (argc > 2 && strcmp(argv[1], "--map-users") == 0)
-        return become_with_users(&argv[2], argc - 2);
+    if (argc > 3 && strcmp(argv[1], "--map-users") == 0)
+        return become_with_users(argv[2], &argv[3], argc - 3);
     if (argc != 2) {
         fprintf(stderr, "Usage: %s SOCKET\n", argv[0]);
         return FAILED;

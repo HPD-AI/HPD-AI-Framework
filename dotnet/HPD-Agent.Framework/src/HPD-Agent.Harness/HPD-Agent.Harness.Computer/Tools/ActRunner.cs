@@ -994,7 +994,7 @@ internal static class ActRunner
             var sent = await host.Input.SendAsync(new ScrollInput(point, across ? notches : 0, across ? 0 : notches), id.Window, host.Settings.Allowed, deadline, CancellationToken.None).ConfigureAwait(false);
             if (sent.Delivery == Delivery.NotDelivered || before.Count == 0) return Ran(sent);
 
-            var settle = Stopwatch.StartNew();
+            var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(ActRules.WheelSettleMs);
             for (var tries = 0; !deadline.Expired; tries++)
             {
                 await Task.Delay(Readback.Pause(tries), CancellationToken.None).ConfigureAwait(false);
@@ -1004,7 +1004,7 @@ internal static class ActRunner
                 var now = Places(nodes, held);
                 if (now.Count != before.Count || now.Any(p => !before.TryGetValue(p.Key, out var was) || was != p.Value))
                     return Ran(sent with { Delivery = Delivery.DeliveredVerified, Effect = ActionEffect.Confirmed, Evidence = [new("scroll_readback", "what it holds moved")], Hint = null });
-                if (settle.ElapsedMilliseconds >= ActRules.WheelSettleMs) break;
+                if (Readback.Over(until, tries)) break;
             }
             bool In(Rect b, Rect of) => b.X >= of.X && b.Y >= of.Y && b.X + b.Width <= of.X + of.Width && b.Y + b.Height <= of.Y + of.Height;
             var all = nodes[0].Bounds.IsKnown && In(view, nodes[0].Bounds.Value) && before.Values.All(b => In(b, view));
@@ -1278,7 +1278,7 @@ internal static class ActRunner
                         // The key arrives after an accessibility call made now, which would find the cell still selected and do nothing.
                         var tries = 0;
                         bool? still;
-                        for (var until = DateTimeOffset.UtcNow + Readback.Window; (still = await SelectedAsync(id).ConfigureAwait(false)) is true && DateTimeOffset.UtcNow < until && !deadline.Expired;)
+                        for (var until = DateTimeOffset.UtcNow + Readback.Window; (still = await SelectedAsync(id).ConfigureAwait(false)) is true && !Readback.Over(until, tries) && !deadline.Expired;)
                             await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false);
                         if (still is not true) break;
                     }
@@ -1347,7 +1347,7 @@ internal static class ActRunner
                 a = await start().ConfigureAwait(false);
                 b = await end().ConfigureAwait(false);
                 over = await beyond().ConfigureAwait(false);
-                if ((a, b) is (true, true) && over is not true || DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+                if ((a, b) is (true, true) && over is not true || Readback.Over(until, tries) || deadline.Expired) break;
             }
             var ends = $"{_refs.Element(first)} to {_refs.Element(last)}";
             return (a, b, over) switch
@@ -1938,7 +1938,7 @@ internal static class ActRunner
             for (var until = DateTimeOffset.UtcNow + within; ; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
             {
                 var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
-                if ((held.IsKnown && held.Value!.Identity.Key != from.Key) || DateTimeOffset.UtcNow >= until || deadline.Expired) return held;
+                if ((held.IsKnown && held.Value!.Identity.Key != from.Key) || Readback.Over(until, tries) || deadline.Expired) return held;
             }
         }
 
@@ -1968,11 +1968,12 @@ internal static class ActRunner
             if (await ClickInItAsync(id, ActRules.FocusClickRoles, ActRules.FocusClickSelectedRoles).ConfigureAwait(false) is not { } clicked || clicked.Delivery == Delivery.NotDelivered || clicked.Effect == ActionEffect.Refused) return false;
             _touched.Add(id.Window);
             _clickedField = true;
-            for (var clock = Stopwatch.StartNew(); ;)
+            var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(ActRules.FocusClickWithinMs);
+            for (var tries = 0; ; tries++)
             {
                 await Task.Delay(100, CancellationToken.None).ConfigureAwait(false);
                 if (!await FalselyFocusedAsync(id).ConfigureAwait(false)) break;
-                if (clock.ElapsedMilliseconds > ActRules.FocusClickWithinMs || deadline.Expired) return false;
+                if (Readback.Over(until, tries) || deadline.Expired) return false;
             }
             var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
             return !held.IsKnown || held.Value!.Identity.IsWindowOnly || held.Value.Identity.Key == id.Key
@@ -2033,7 +2034,7 @@ internal static class ActRunner
             clicked = clicked with { Route = $"{refused.Route}:{clicked.Route}", Hint = "The app does not say what this box became: see it in a picture." };
             ObservedNode? hit = null;
             var tries = 0;
-            for (var until = DateTimeOffset.UtcNow + Readback.Window; hit?.Identity.Key != id.Key && DateTimeOffset.UtcNow < until && !deadline.Expired; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
+            for (var until = DateTimeOffset.UtcNow + Readback.Window; hit?.Identity.Key != id.Key && !Readback.Over(until, tries) && !deadline.Expired; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
                 hit = (await LookAsync().ConfigureAwait(false))?.Group.FirstOrDefault(n => n.States.Present.Contains(State.Focused));
             return hit is null || hit.Identity.Key == id.Key ? clicked
                 : clicked with { Effect = ActionEffect.Partial, Evidence = [new("focus", $"the click went to {_refs.Element(hit.Identity)} \"{hit.Name.ValueOr("")}\"")], Hint = $"{_refs.Element(hit.Identity)} may have been turned over instead: see it in a picture." };
@@ -2062,7 +2063,7 @@ internal static class ActRunner
             _touched.Add(id.Window);
             var after = before;
             var tries = 0;
-            for (var until = DateTimeOffset.UtcNow + Readback.Window; before is not null && (after = await OnAsync().ConfigureAwait(false)) == before && DateTimeOffset.UtcNow < until && !deadline.Expired;)
+            for (var until = DateTimeOffset.UtcNow + Readback.Window; before is not null && (after = await OnAsync().ConfigureAwait(false)) == before && !Readback.Over(until, tries) && !deadline.Expired;)
                 await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false);
             clicked = clicked with { Route = $"{refused.Route}:{clicked.Route}" };
             return before is null || after is null ? clicked
@@ -2088,8 +2089,8 @@ internal static class ActRunner
                 && (await host.A11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false)).Windows.FirstOrDefault(w => w.Id == current) is { } clicked && clicked.Focused.IsTrue())
                 return (new ElementIdentity(current, current.Value, new Dictionary<string, string>()), null);
             // A step before this one may still be moving it (physical-vocabulary.yaml act.focus_moving).
-            var clock = Stopwatch.StartNew();
-            for (var tries = 0; !focused.IsKnown && _emitted && clock.ElapsedMilliseconds < ActRules.FocusMovingWithinMs && !deadline.Expired; tries++)
+            var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(ActRules.FocusMovingWithinMs);
+            for (var tries = 0; !focused.IsKnown && _emitted && !Readback.Over(until, tries) && !deadline.Expired; tries++)
             {
                 await Task.Delay(Readback.Pause(tries), ct).ConfigureAwait(false);
                 focused = await host.A11y.FocusedAsync(deadline, ct).ConfigureAwait(false);

@@ -43,7 +43,7 @@ public sealed class ManagedTerminalTuiRendererTests
         app.Stopping = () => stopping++;
         app.SetRoot(new Text("hello"));
 
-        await app.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await app.RunAsync().WaitAsync(Hang);
 
         Assert.Equal(1, started);
         Assert.Equal(1, stopping);
@@ -62,8 +62,8 @@ public sealed class ManagedTerminalTuiRendererTests
         app.Started += () => app.Post(() => _ = Task.Run(app.Stop));
         app.SetRoot(new Text("hello"));
 
-        await app.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        await invoked.AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await app.RunAsync().WaitAsync(Hang);
+        await invoked.AsTask().WaitAsync(Hang);
 
         Assert.Equal(["started", "first:True", "second"], sequence);
     }
@@ -437,7 +437,7 @@ public sealed class ManagedTerminalTuiRendererTests
         var sink = new RecordingSink();
         app.PerformanceSink = sink;
         app.SetRoot(new Text("hello"));
-        using var runCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var runCancellation = new CancellationTokenSource(Hang);
         var run = app.RunAsync(cancellationToken: runCancellation.Token);
         await WaitUntilAsync(() => app.IsRunning);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -457,12 +457,48 @@ public sealed class ManagedTerminalTuiRendererTests
         await run;
     }
 
+    /// <summary>What comes while a frame is drawn is found when the loop waits next, also after the terminal had to be waited for.</summary>
+    [Fact]
+    public async Task Application_AfterBackpressure_DoesNotMissWhatComesNext()
+    {
+        using var terminal = new TestTerminal(40, 8);
+        var writable = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ManagedTerminalTuiApplication? running = null;
+        var invoked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new BackpressureOnceTransport
+        {
+            Writable = writable.Task,
+            FrameWritten = () =>
+            {
+                // From a thread of its own: a shared one can be this one, which is inside the loop's turn.
+                var another = new Thread(() => running!.Post(invoked.SetResult));
+                another.Start();
+                another.Join();
+                // Long enough for a wait that was given up to take the signal away.
+                Thread.Sleep(100);
+            }
+        };
+        using var app = new ManagedTerminalTuiApplication(terminal, transport);
+        running = app;
+        app.SetRoot(new Text("hello"));
+        using var cancellation = new CancellationTokenSource(Hang);
+        var run = app.RunAsync(cancellationToken: cancellation.Token);
+        await WaitUntilAsync(() => transport.Waiting);
+        await Task.Delay(50);
+        writable.SetResult();
+
+        await invoked.Task.WaitAsync(Hang);
+
+        app.Stop();
+        await run;
+    }
+
     [Fact]
     public async Task Application_CancellationReleasesInvocationWaitingBehindBlockedCallback()
     {
         using var terminal = new TestTerminal(40, 8);
         using var app = new ManagedTerminalTuiApplication(terminal);
-        using var runCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var runCancellation = new CancellationTokenSource(Hang);
         using var invocationCancellation = new CancellationTokenSource();
         var callbackStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCallback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -664,9 +700,12 @@ public sealed class ManagedTerminalTuiRendererTests
         }
     }
 
+    /// <summary>Ends a test that hangs. A busy machine can leave a test without a thread for seconds, so it says nothing about speed.</summary>
+    private static readonly TimeSpan Hang = TimeSpan.FromSeconds(30);
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var timeout = new CancellationTokenSource(Hang);
         while (!condition())
             await Task.Delay(5, timeout.Token);
     }
@@ -676,6 +715,8 @@ public sealed class ManagedTerminalTuiRendererTests
         public int Attempts { get; private set; }
         public string AcceptedPayload { get; private set; } = string.Empty;
         public Action? FrameWritten { get; init; }
+        public Task Writable { get; init; } = Task.CompletedTask;
+        public bool Waiting { get; private set; }
 
         public ValueTask<TerminalWriteResult> TryWriteFrameAsync(
             TerminalFrameLease frame,
@@ -691,7 +732,10 @@ public sealed class ManagedTerminalTuiRendererTests
         }
 
         public ValueTask WaitUntilWritableAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            Waiting = true;
+            return new ValueTask(Writable);
+        }
     }
 
     private sealed class RecordingScrollbackSource : IScrollbackSource

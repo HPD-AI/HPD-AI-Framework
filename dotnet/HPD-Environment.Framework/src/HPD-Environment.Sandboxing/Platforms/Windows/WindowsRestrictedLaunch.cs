@@ -145,13 +145,14 @@ internal static partial class WindowsLaunchSecurity
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not set the Windows standard handle list.");
                     }
 
-                    var capability = new SidAndAttributes { Attributes = CapabilityEnabled };
+                    var capability = stackalloc SidAndAttributes[2];
                     var capabilities = new SecurityCapabilities { Sid = appContainer?.SidPointer ?? IntPtr.Zero };
                     if (appContainer is not null)
                     {
-                        capability.Sid = appContainer.CapabilityPointer;
-                        capabilities.Capabilities = (IntPtr)(&capability);
-                        capabilities.Count = 1;
+                        capability[0] = new SidAndAttributes { Sid = appContainer.CapabilityPointer, Attributes = CapabilityEnabled };
+                        capability[1] = new SidAndAttributes { Sid = appContainer.UserCapabilityPointer, Attributes = CapabilityEnabled };
+                        capabilities.Capabilities = (IntPtr)capability;
+                        capabilities.Count = 2;
                     }
 
                     if (appContainer is not null &&

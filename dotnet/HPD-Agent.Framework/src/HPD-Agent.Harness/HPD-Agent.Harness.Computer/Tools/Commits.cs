@@ -139,7 +139,7 @@ internal static class Commits
         {
             var now = await ValueAsync(a11y, live.Value!, deadline, ct).ConfigureAwait(false);
             if (now.IsKnown && !Same(now.Value!, before)) return CommitState.Committed;
-            if (!now.IsKnown || DateTimeOffset.UtcNow >= until || deadline.Expired) return null;
+            if (!now.IsKnown || Readback.Over(until, tries) || deadline.Expired) return null;
         }
     }
 
