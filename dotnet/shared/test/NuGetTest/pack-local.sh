@@ -64,7 +64,6 @@ PROJECTS=(
   "HPD-Agent.FFI/HPD-Agent.FFI.csproj"
   "HPD-Agent.MCP/HPD-Agent.MCP.csproj"
   "HPD-Agent.Memory/HPD-Agent.Memory.csproj"
-  "HPD-Agent.ToolHarness/HPD-Agent.ToolHarness.FileSystem/HPD-Agent.ToolHarness.FileSystem.csproj"
   "HPD-Agent.ToolHarness/HPD-Agent.ToolHarness.WebSearch/HPD-Agent.ToolHarness.WebSearch.csproj"
   "HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj"
   "HPD-Agent.Providers/HPD-Agent.Providers.Anthropic/HPD-Agent.Providers.Anthropic.csproj"

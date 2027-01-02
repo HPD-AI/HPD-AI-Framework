@@ -65,6 +65,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Breaking changes
 
+- **The package `HPD-Agent.Harness.FileSystem` is gone**, with `FileSystemTools` and `FileSystemContext`. It was deprecated, and read and wrote past the runtime's environment and its sandbox. Use `HPD-Agent.Harness.Coding`.
 - **`AudioBridge` and the package `HPD-Audio.Bridging` are replaced by `CallBridge` in `HPD-Calls.Bridging`** (namespace `HPD.Calls.Bridging`). `AudioBridgeOptions` and `AudioBridgeDtmf` are `CallBridgeOptions` and `CallBridgeDtmf`. `CallBridgeStatistics` counts per direction and medium: `Statistics.FirstToSecond.Voice.Frames` in place of `FirstToSecondFrames`. A call no longer needs audio both ways to be bridged, and a call that is bridged already is refused with `InvalidOperationException`. `CallBridgeLeg` adds `TimeProvider`. The voice agent's handoff (`ICallControl.BridgeAsync`) passes the voice only.
 - **A browser call's sections are told apart by name, not by order.** `WebRtcCall.LocalDescription` and `RenegotiateAsync` give a `WebRtcCallDescription` (`Sdp`, `Sections`), and `AnswerAsync`, `AcceptAnswerAsync` and `RenegotiateAsync` take one; the string forms are gone. A page that shares a screen must send `sections` naming it: an unnamed second video section is answered inactive. Signaling contract 3.3.0: `WebRtcOfferRequest.Sections` and `WebRtcOfferResponse.Sections`.
 - **`LiveKitAudioTrackOptions` is `LiveKitTrackOptions`** (with `LiveKitVideoTrackOptions` derived from it), and `PublishAudioTrackAsync` is `PublishTrackAsync`.
