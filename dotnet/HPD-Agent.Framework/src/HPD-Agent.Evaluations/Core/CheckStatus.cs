@@ -28,6 +28,7 @@ public static class EvaluationStatusExtensions
 {
     private const string NotApplicableKey = "hpd-not-applicable";
     private const string LowerIsBetterKey = "hpd-lower-is-better";
+    private const string WorstCaseKey = "hpd-worst-case";
 
     /// <summary>Gets what the metric says: by its interpretation, or of one that is true or false by its value.</summary>
     public static CheckStatus GetStatus(this EvaluationMetric metric)
@@ -94,6 +95,15 @@ public static class EvaluationStatusExtensions
     internal static bool IsLowerBetter(this EvaluationMetric metric) => metric.Metadata?.ContainsKey(LowerIsBetterKey) == true;
 
     internal static void MarkLowerIsBetter(this EvaluationMetric metric) => metric.AddOrUpdateMetadata(LowerIsBetterKey, bool.TrueString);
+
+    internal static void MarkHigherIsBetter(this EvaluationMetric metric) => metric.Metadata?.Remove(LowerIsBetterKey);
+
+    /// <summary>What the number would be if everything the judge did not answer were bad; null when it answered everything.</summary>
+    internal static double? GetWorstCase(this EvaluationMetric metric) =>
+        metric.Metadata?.TryGetValue(WorstCaseKey, out var worst) == true ? double.Parse(worst, CultureInfo.InvariantCulture) : null;
+
+    internal static void SetWorstCase(this EvaluationMetric metric, double worst) =>
+        metric.AddOrUpdateMetadata(WorstCaseKey, worst.ToString("R", CultureInfo.InvariantCulture));
 }
 
 /// <summary>From where on a number is good.</summary>
@@ -105,13 +115,24 @@ internal sealed record PassMark(double Limit, bool LowerIsBetter)
     /// <summary>Says of the metric whether it passes. One without an answer stays so.</summary>
     internal void Apply(EvaluationMetric metric)
     {
-        if (metric is not NumericMetric { Value: { } value } || metric.GetStatus() is CheckStatus.Error or CheckStatus.NotApplicable)
+        var worst = metric.GetWorstCase();
+        if (metric is not NumericMetric { Value: { } value } || metric.GetStatus() == CheckStatus.NotApplicable || worst is null && metric.GetStatus() == CheckStatus.Error)
             return;
-        var passes = LowerIsBetter ? value <= Limit : value >= Limit;
+        if (LowerIsBetter) metric.MarkLowerIsBetter();
+        else metric.MarkHigherIsBetter();
+
+        var passes = Passes(value);
+        // What was not answered only matters when it could change the verdict.
+        if (worst is { } other && Passes(other) != passes)
+        {
+            metric.Interpretation = new EvaluationMetricInterpretation(EvaluationRating.Inconclusive, failed: true, "The judge did not answer for all of it, and that could change the result.");
+            return;
+        }
+
         metric.Interpretation = new EvaluationMetricInterpretation(
             passes ? EvaluationRating.Good : EvaluationRating.Unacceptable, failed: !passes,
             string.Create(CultureInfo.InvariantCulture, $"{value:0.####} is {(passes ? "" : "not ")}at {(LowerIsBetter ? "most" : "least")} {Limit:0.####}."));
-        if (LowerIsBetter)
-            metric.MarkLowerIsBetter();
+
+        bool Passes(double number) => LowerIsBetter ? number <= Limit : number >= Limit;
     }
 }

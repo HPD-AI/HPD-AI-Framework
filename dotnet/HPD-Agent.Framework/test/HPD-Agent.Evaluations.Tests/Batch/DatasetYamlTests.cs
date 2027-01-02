@@ -285,6 +285,7 @@ public sealed class DatasetYamlTests
                 input: Where?
             """, ParseStringInput);
 
+        Dataset<string>.FromYaml("evaluators:\n  - output-equals: \"\"\ncases:\n  - input: x\n", ParseStringInput).Evaluators.Should().ContainSingle().Which.Should().BeOfType<OutputEqualsEvaluator>();
         dataset.Evaluators.Select(static evaluator => evaluator.EvaluationMetricNames.Single()).Should().Equal("tool-was-called:Find", "says-paris", "bleu", "fast");
         foreach (var wrong in new[] { "ToolWasCalled: Find", "icontains: x", "bleu: x\n    at_least: 1\n    at_most: 2", "output-contains: x\n    color: red" })
             FluentActions.Invoking(() => Dataset<string>.FromYaml($"evaluators:\n  - {wrong}\ncases:\n  - input: x\n", ParseStringInput)).Should().Throw<Exception>(wrong);

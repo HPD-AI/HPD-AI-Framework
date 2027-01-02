@@ -36,9 +36,9 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
     internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) =>
         Chunks(additionalContext).Length == 0 ? NoContext : null;
 
-    // One contradiction is enough to know. Without any, every claim has to have been checked.
-    private protected override string? Unsettled(IReadOnlyList<ClaimVerdict> verdicts) =>
-        verdicts.Any(static v => v.Verdict == ClaimVerdictType.Contradicted) ? null : verdicts.FirstOrDefault(static v => v.Reason == Unreadable)?.Reason;
+    private protected override double? WorstCase(IReadOnlyList<ClaimVerdict> verdicts) =>
+        verdicts.Any(static v => v.Reason == Unreadable)
+            ? (double)verdicts.Count(static v => v.Verdict == ClaimVerdictType.Contradicted || v.Reason == Unreadable) / verdicts.Count : null;
 
     private static string[] Chunks(IEnumerable<EvaluationContext>? additionalContext) =>
         additionalContext?.OfType<GroundingDocumentContext>().FirstOrDefault()?.Resolve(

@@ -107,16 +107,27 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     }
 
     // The checks the agent's own decisions do not require yet.
-    private static ImmutableArray<PermissionOverride> Missing(ImmutableArray<PermissionOverride> own, ImmutableArray<PermissionOverride> limits) =>
-    [
-        .. limits.Where(decision => decision.RequiresPermission && PermissionOverrideRegistry.Resolve(own, decision.Selector) is not true),
+    private static ImmutableArray<PermissionOverride> Missing(ImmutableArray<PermissionOverride> own, ImmutableArray<PermissionOverride> limits)
+    {
         // A waiver for one action or authority is more specific than a check on a whole function, and would win over it where they meet.
-        .. own
+        var meeting = own
             .Where(static decision => !decision.RequiresPermission)
             .SelectMany(waiver => PermissionOverrideRegistry.ChecksWithin(limits, waiver.Selector))
-            .Where(check => PermissionOverrideRegistry.Resolve(own, check) is not true).Distinct()
-            .Select(static check => new PermissionOverride(check, RequiresPermission: true)),
-    ];
+            .Where(check => PermissionOverrideRegistry.Resolve(own, check) is not true).Distinct().ToList();
+        return
+        [
+            .. limits.Where(decision => decision.RequiresPermission && PermissionOverrideRegistry.Resolve(own, decision.Selector) is not true),
+            .. meeting.Select(static check => new PermissionOverride(check, RequiresPermission: true)),
+            // Within such a check, a single action that both sides waive stays waived. Only one that is named in full, as another check could
+            // hold for a part of anything wider.
+            .. meeting
+                .SelectMany(check => limits.Where(static decision => !decision.RequiresPermission).Select(waiver => waiver.Selector.And(check)))
+                .OfType<PermissionOverrideSelector>()
+                .Where(call => call is { FunctionName: not null, Action: not null, Authority: not null } &&
+                    PermissionOverrideRegistry.Resolve(limits, call) is false && PermissionOverrideRegistry.Resolve(own, call) is false).Distinct()
+                .Select(static call => new PermissionOverride(call, RequiresPermission: false)),
+        ];
+    }
 
     private sealed class Scope : IDisposable
     {

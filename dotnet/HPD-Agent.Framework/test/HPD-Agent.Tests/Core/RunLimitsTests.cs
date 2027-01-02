@@ -55,6 +55,11 @@ public sealed class RunLimitsTests
         // The waiver stays for what the run said nothing of.
         Assert.False(Of("Append"));
 
+        // An action that both waive stays waived, and the others of the function do not.
+        var files = Effective(Security(Decide("Files", true), Decide("Files", false, "list")), Security(new PermissionOverride(new(Authority: "files/read"), false)));
+        Assert.False(Requires(files, "Files", "list", "files/read"));
+        Assert.True(Requires(files, "Files", "read", "files/read"));
+
         // The other way round, and where the run itself waives a part of what it checks.
         Assert.True(Requires(Effective(Security(new PermissionOverride(new(Authority: "files/write"), true)), Security(Decide("Write", false))), "Write", null, "files/write"));
         Assert.False(Requires(Effective(Security(Decide("Files", true), Decide("Files", false, "list")), Security(Decide("Files", false, "list"))), "Files", "list"));

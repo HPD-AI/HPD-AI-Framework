@@ -156,9 +156,9 @@ internal sealed class TracingEvalChatClient(IChatClient inner, EvaluationJudgeRu
     }
 
     // A call that took too long is not tried again: it would only make a batch wait longer.
-    private static bool MayPass(Exception error) =>
+    private static bool MayPass(Exception error) => error is not TimeoutException && (
         error is HttpRequestException { StatusCode: null } || EvaluationExecutionHelpers.IsProviderUnavailable(error) ||
-        new GenericErrorHandler().ParseError(error)?.Category is ErrorCategory.RateLimitRetryable or ErrorCategory.ServerError or ErrorCategory.Transient;
+        new GenericErrorHandler().ParseError(error)?.Category is ErrorCategory.RateLimitRetryable or ErrorCategory.ServerError or ErrorCategory.Transient);
 
     private async Task<ChatResponse> AskAsync(List<ChatMessage> messages, ChatOptions? options, CancellationToken cancellationToken)
     {

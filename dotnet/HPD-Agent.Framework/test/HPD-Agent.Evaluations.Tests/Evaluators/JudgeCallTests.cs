@@ -117,10 +117,10 @@ public sealed class JudgeCallTests
     {
         var judge = new Judge(async (_, token) => { await Task.Delay(Timeout.Infinite, listens ? token : CancellationToken.None); return Good; });
 
-        var report = await Rescore(judge, new() { Timeout = TimeSpan.FromMilliseconds(50), Retry = Retry(2) }).WaitAsync(TimeSpan.FromSeconds(20));
+        var report = await Rescore(judge, new() { Timeout = TimeSpan.FromMilliseconds(503), Retry = Retry(2) }).WaitAsync(TimeSpan.FromSeconds(20));
 
         judge.Prompts.Should().ContainSingle();
-        report.Cases[1].EvaluationResult.Metrics["conversation-coherence"].Diagnostics!.Single().Message.Should().Contain("did not answer within 0.05 seconds");
+        report.Cases[1].EvaluationResult.Metrics["conversation-coherence"].Diagnostics!.Single().Message.Should().Contain("did not answer within 0.503 seconds");
     }
 
     [Fact]

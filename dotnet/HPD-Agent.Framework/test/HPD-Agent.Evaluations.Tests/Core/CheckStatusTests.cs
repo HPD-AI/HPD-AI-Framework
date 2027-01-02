@@ -85,13 +85,26 @@ public sealed class CheckStatusTests
     [Theory]
     [InlineData("SUPPORTED", "SUPPORTED", CheckStatus.Passed, CheckStatus.Passed)]
     [InlineData("SUPPORTED", "CONTRADICTED", CheckStatus.Failed, CheckStatus.Passed)]
-    [InlineData("SUPPORTED", "well", CheckStatus.Error, CheckStatus.Error)]
+    // What the judge did not say cannot make it more than a half.
+    [InlineData("SUPPORTED", "well", CheckStatus.Error, CheckStatus.Passed)]
+    [InlineData("CONTRADICTED", "well", CheckStatus.Failed, CheckStatus.Error)]
     public async Task Hallucination_IsZeroUnlessSomebodyAllowsMore(string first, string second, CheckStatus strict, CheckStatus half)
     {
         var documents = new GroundingDocumentContext(["A document."]);
 
         (await Of(new HallucinationEvaluator(), Judge("One.\nTwo.", first, second), documents)).GetStatus().Should().Be(strict);
         (await Of(new HallucinationEvaluator().AtMost(0.5), Judge("One.\nTwo.", first, second), documents)).GetStatus().Should().Be(half);
+    }
+
+    [Fact]
+    public async Task Hallucination_OneContradictionAmongManyClaims_IsOne()
+    {
+        var claims = string.Join('\n', Enumerable.Range(0, 300).Select(static i => $"Claim {i}."));
+        string[] verdicts = ["CONTRADICTED", .. Enumerable.Repeat("SUPPORTED", 299)];
+        var documents = new GroundingDocumentContext(["A document."]);
+
+        (await Of(new HallucinationEvaluator(), Judge([claims, .. verdicts]), documents)).GetStatus().Should().Be(CheckStatus.Failed);
+        (await Of(new HallucinationEvaluator().AtMost(0), Judge([claims, .. verdicts]), documents)).GetStatus().Should().Be(CheckStatus.Failed);
     }
 
     public static TheoryData<IEvaluator> NeedingContext =>
@@ -127,6 +140,10 @@ public sealed class CheckStatusTests
 
         metric.Value.Should().Be(0.8);
         metric.Diagnostics!.Single().Message.Should().Contain("seconds");
+
+        // The last word on which way is better counts.
+        var turned = new WeightedScoreEvaluator([(new Fixed(new NumericMetric("x", 0.9)).AtMost(0.5).AtLeast(0.5), 1)]);
+        ((NumericMetric)await Of(turned)).Value.Should().Be(0.9);
     }
 
     [Fact]

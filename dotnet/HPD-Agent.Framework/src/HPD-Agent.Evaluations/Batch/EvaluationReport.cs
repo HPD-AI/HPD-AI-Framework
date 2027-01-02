@@ -230,6 +230,9 @@ public sealed class EvaluationReport
             sb.AppendLine(SaysWhatPassed(name) ? $"  {name}: pass={FormatPercent(rate)}{delta}  avg={avg:F3}" : $"  {name}: avg={avg:F3}");
         }
 
+        foreach (var crashed in Cases.Where(static run => run.Problem is not null).GroupBy(static run => run.Outcome))
+            sb.AppendLine($"  {crashed.Key}: {crashed.Count()} of {Cases.Count + Failures.Count} runs: {Summarize(crashed.Select(static run => run.Problem!))}");
+
         if (Failures.Count > 0)
             sb.AppendLine($"  Not tested: {Failures.Count} of {Cases.Count + Failures.Count} runs: {Summarize(Failures.Select(static f => f.Problem))}");
 

@@ -72,8 +72,8 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
     /// </summary>
     protected abstract double AggregateScore(IReadOnlyList<ClaimVerdict> verdicts);
 
-    /// <summary>Why the verdicts do not settle the score, such as an answer of the judge that is none; null when they do.</summary>
-    private protected virtual string? Unsettled(IReadOnlyList<ClaimVerdict> verdicts) => null;
+    /// <summary>The score if every claim the judge gave no verdict on went the bad way; null when it gave one on each.</summary>
+    private protected virtual double? WorstCase(IReadOnlyList<ClaimVerdict> verdicts) => null;
 
     // ── Step 4: Reason generation (optional) ──────────────────────────────────
 
@@ -151,9 +151,10 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
 
         // Step 3 — deterministic aggregation
         double score = AggregateScore(verdicts);
-        metric.Value = Math.Round(score, 2, MidpointRounding.AwayFromZero);
-        if (Unsettled(verdicts) is { } why)
-            metric.Interpretation = new(EvaluationRating.Inconclusive, failed: true, why);
+        // As it is: rounded, one contradiction among many claims would be none.
+        metric.Value = score;
+        if (WorstCase(verdicts) is { } worst)
+            metric.SetWorstCase(worst);
 
         // Step 4 — reason
         metric.Reason = BuildReason(verdicts, metric.Value ?? 0.0);

@@ -20,8 +20,8 @@ using HPD.Agent.Evaluations.Integration;
 
 var report = await runtime.CheckAsync(
     "Return a JSON object with a title and summary.",
-    Eval.Contains("\"title\""),
-    Eval.Contains("\"summary\""));
+    Eval.Contains("\"title\"").As("has-title"),
+    Eval.Contains("\"summary\"").As("has-summary"));
 
 report.Print();
 report.ThrowIfPolicyViolations();

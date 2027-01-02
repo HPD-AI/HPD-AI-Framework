@@ -915,6 +915,7 @@ public static class RunEvals
         Func<bool> hasOwnAgent,
         CancellationToken ct)
     {
+        var losses = 0;
         for (int attempt = 0; ; attempt++)
         {
             try
@@ -924,7 +925,7 @@ public static class RunEvals
             catch (Exception ex) when (!ct.IsCancellationRequested && attempt < retryPolicy.MaxRetries && RunProblem.From(ex).Outcome switch
             {
                 RunOutcome.InfrastructureError => true,
-                RunOutcome.EnvironmentLost => attempt == 0 && hasOwnAgent(),
+                RunOutcome.EnvironmentLost => losses++ == 0 && hasOwnAgent(),
                 _ => false,
             })
             {

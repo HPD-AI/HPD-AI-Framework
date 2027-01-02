@@ -44,10 +44,20 @@ internal static class DatasetEvaluatorFactory
             throw new InvalidOperationException($"Evaluator '{named[0].Name}' cannot have both at_least and at_most.");
 
         // One without arguments is written { "latency": null, "at_most": 5 }.
-        var evaluator = named[0].Value is { ValueKind: JsonValueKind.Null } || named[0].Value.ValueKind == JsonValueKind.String && named[0].Value.GetString() is ""
+        var evaluator = named[0].Value.ValueKind == JsonValueKind.Null || IsLeftOut(named[0])
             ? CreateByName(named[0].Name) : CreateParameterized(named[0].Name, named[0].Value);
         evaluator = atLeast is { } least ? evaluator.AtLeast(least) : atMost is { } most ? evaluator.AtMost(most) : evaluator;
         return id is null ? evaluator : evaluator.As(id);
+    }
+
+    // YAML gives "latency:" an empty text. For one that takes an argument the empty text is the argument.
+    private static bool IsLeftOut(JsonProperty evaluator) =>
+        evaluator.Value.ValueKind == JsonValueKind.String && evaluator.Value.GetString() is "" && !TakesArgument(evaluator.Name);
+
+    private static bool TakesArgument(string name)
+    {
+        try { CreateByName(name); return false; }
+        catch (InvalidOperationException) { return true; }
     }
 
     private static IEvaluator CreateByName(string name) => name switch

@@ -95,9 +95,9 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
     internal EvaluationJudgeRunConfig? GlobalJudgeConfig { get; set; }
 
     /// <summary>
-    /// Optional annotation queue. When set, turns whose evaluator score falls below
-    /// <see cref="AnnotationQueueOptions.QueueFailed"/> are automatically
-    /// enqueued and an <see cref="AnnotationRequestedEvent"/> is emitted.
+    /// Optional annotation queue. With <see cref="AnnotationQueueOptions.QueueFailed"/>
+    /// a turn that an evaluator says did not pass is enqueued, and an
+    /// <see cref="AnnotationRequestedEvent"/> is emitted.
     /// </summary>
     internal AnnotationQueue? AnnotationQueue { get; set; }
 

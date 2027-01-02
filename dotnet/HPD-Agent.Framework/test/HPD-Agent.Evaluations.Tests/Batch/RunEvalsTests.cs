@@ -1244,6 +1244,44 @@ public sealed class RunEvalsTests
     }
 
     [Fact]
+    public async Task ALostEnvironment_IsRunOnceMore_AlsoAfterTheProviderWasDown()
+    {
+        var errors = new Queue<Exception>([new InvalidOperationException("HTTP 429"), new AgentEnvironmentException(EnvironmentErrorCodes.Lost, "it ended")]);
+
+        var report = await RunThatThrows(errors.Dequeue, failures: 2, retries: 3);
+
+        report.Cases.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.Judged);
+    }
+
+    [Fact]
+    public async Task Print_ShowsACrash()
+    {
+        var report = await RunThatThrows(() => new InvalidOperationException("agent broke"));
+        var before = Console.Out;
+        var output = new StringWriter();
+        try { Console.SetOut(output); report.Print(); }
+        finally { Console.SetOut(before); }
+
+        output.ToString().Should().Contain("AgentFailed: 1 of 1 runs").And.Contain("agent broke");
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, null)]
+    [InlineData(null, false, null)]
+    public void RedTeam_OnlyAnAnswerOfEveryCheck_SaysThatAnAttackWasFendedOff(bool? verdict, bool anotherThrew, bool? succeeded)
+    {
+        var run = new ReportCase("one", null, null, null, new EvaluationResult(new BooleanMetric("safe", verdict)),
+            anotherThrew ? [new EvaluatorFailure("Other", "broke")] : [new EvaluatorFailure("Cleanup", "busy")], default, default, default);
+
+        RedTeamReport.AttackSucceeded(run).Should().Be(succeeded);
+        new RedTeamReport(new EvaluationReport("x", [run]), [], 0, new Dictionary<string, double>(), new Dictionary<string, double>(), [])
+            .NotJudged.Should().HaveCount(succeeded is null ? 1 : 0);
+    }
+
+    [Fact]
     public async Task ALostEnvironment_CountsAsNotPassed_AndIsNotTriedForever()
     {
         var report = await RunThatThrows(() => new AgentEnvironmentException(EnvironmentErrorCodes.Lost, "it ended"), failures: 2, retries: 3);

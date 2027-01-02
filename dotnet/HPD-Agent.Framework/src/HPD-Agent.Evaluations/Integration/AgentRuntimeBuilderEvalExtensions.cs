@@ -98,10 +98,10 @@ public static class AgentRuntimeBuilderEvalExtensions
 
     /// <summary>
     /// Attaches an <see cref="AnnotationQueue"/> to the evaluation pipeline.
-    /// After each turn where an evaluator produces a score below
-    /// <see cref="AnnotationQueueOptions.QueueFailed"/>, the turn is
-    /// automatically enqueued for human review and an
-    /// <see cref="EvalEvents.AnnotationRequestedEvent"/> is emitted.
+    /// With <see cref="AnnotationQueueOptions.QueueFailed"/> a turn that an evaluator
+    /// says did not pass is enqueued for human review, and an
+    /// <see cref="EvalEvents.AnnotationRequestedEvent"/> is emitted. What passes is the
+    /// evaluator's to say, or that of <c>AtLeast</c> and <c>AtMost</c>.
     ///
     /// The caller retains a reference to <paramref name="queue"/> for claiming
     /// and completing annotations via <see cref="AnnotationQueue.ClaimNext"/>.
